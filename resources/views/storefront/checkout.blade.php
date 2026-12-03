@@ -7,8 +7,11 @@
         $lines = $quote['lines'] ?? [];
         $grossTotal = (int) ($quote['gross_total'] ?? 0);
         $promotionDiscount = (int) ($quote['promotion_discount'] ?? 0);
+        $subtotal = (int) ($quote['subtotal'] ?? max(0, $grossTotal - $promotionDiscount));
         $voucherDiscount = (int) ($quote['voucher_discount'] ?? 0);
         $totalDiscount = (int) ($quote['total_discount'] ?? 0);
+        $shippingFee = (int) ($quote['shipping_fee'] ?? 0);
+        $freeShippingThreshold = (int) ($quote['free_shipping_threshold'] ?? \App\Services\CheckoutService::FREE_SHIPPING_THRESHOLD);
         $total = (int) ($quote['total'] ?? 0);
 
         $formatMoney = fn($amount) => number_format((int) $amount, 0, ',', '.') . '₫';
@@ -422,7 +425,7 @@
                                 Họ và tên người nhận *
                             </label>
                             <input class="checkout-input" type="text" id="ten_nguoi_nhan" name="ten_nguoi_nhan"
-                                value="{{ old('ten_nguoi_nhan') }}" placeholder="Nhập họ và tên" maxlength="150" required>
+                                value="{{ old('ten_nguoi_nhan', $customer['ten_nguoi_nhan'] ?? '') }}" placeholder="Nhập họ và tên" maxlength="150" required>
                             @error('ten_nguoi_nhan')
                                 <div class="checkout-error">{{ $message }}</div>
                             @enderror
@@ -433,7 +436,7 @@
                                 Email *
                             </label>
                             <input class="checkout-input" type="email" id="email_nguoi_nhan" name="email_nguoi_nhan"
-                                value="{{ old('email_nguoi_nhan') }}" placeholder="example@gmail.com" maxlength="150"
+                                value="{{ old('email_nguoi_nhan', $customer['email_nguoi_nhan'] ?? '') }}" placeholder="example@gmail.com" maxlength="150"
                                 required>
                             @error('email_nguoi_nhan')
                                 <div class="checkout-error">{{ $message }}</div>
@@ -445,7 +448,7 @@
                                 Số điện thoại *
                             </label>
                             <input class="checkout-input" type="tel" id="sdt_nguoi_nhan" name="sdt_nguoi_nhan"
-                                value="{{ old('sdt_nguoi_nhan') }}" placeholder="Nhập số điện thoại" maxlength="20"
+                                value="{{ old('sdt_nguoi_nhan', $customer['sdt_nguoi_nhan'] ?? '') }}" placeholder="Nhập số điện thoại" maxlength="20"
                                 required>
                             @error('sdt_nguoi_nhan')
                                 <div class="checkout-error">{{ $message }}</div>
@@ -457,7 +460,7 @@
                                 Địa chỉ nhận hàng *
                             </label>
                             <textarea class="checkout-input" id="dia_chi_nguoi_nhan" name="dia_chi_nguoi_nhan" rows="3" maxlength="500"
-                                placeholder="Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành phố" required>{{ old('dia_chi_nguoi_nhan') }}</textarea>
+                                placeholder="Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành phố" required>{{ old('dia_chi_nguoi_nhan', $customer['dia_chi_nguoi_nhan'] ?? '') }}</textarea>
                             @error('dia_chi_nguoi_nhan')
                                 <div class="checkout-error">{{ $message }}</div>
                             @enderror
@@ -626,8 +629,19 @@
 
                             <div class="checkout-summary-row">
                                 <span>Phí vận chuyển</span>
-                                <strong>Miễn phí</strong>
+                                <strong id="checkout-shipping-fee"
+                                    style="{{ $shippingFee === 0 ? 'color:#16a34a;' : '' }}">
+                                    {{ $shippingFee === 0 ? 'Miễn phí' : $formatMoney($shippingFee) }}
+                                </strong>
                             </div>
+                            <p id="checkout-shipping-note"
+                                style="font-size:12px;color:#6b7280;margin:-6px 0 14px;line-height:1.5;">
+                                @if ($shippingFee === 0)
+                                    Đơn hàng đủ điều kiện miễn phí vận chuyển (từ {{ $formatMoney($freeShippingThreshold) }}).
+                                @else
+                                    Miễn phí vận chuyển cho đơn từ {{ $formatMoney($freeShippingThreshold) }} (còn thiếu {{ $formatMoney(max(0, $freeShippingThreshold - $subtotal)) }}).
+                                @endif
+                            </p>
 
                             <div class="checkout-summary-row checkout-total">
                                 <span>Tổng thanh toán</span>
@@ -654,7 +668,7 @@
 
             </div>
             <input type="hidden" name="voucher_code"
-                value="{{ old('voucher_code', $voucherCode ?? ($quote['voucher_code'] ?? '')) }}"
+                value="{{ $quote['voucher_code'] ?? '' }}"
                 id="checkout-voucher-code">
         </form>
     </div>
@@ -685,6 +699,16 @@
                 radio.addEventListener('change', updateBankTransferHint);
             });
             updateBankTransferHint();
+
+            const checkoutForm = document.querySelector('form[action="{{ route('shop.checkout.store') }}"]');
+            const submitButton = checkoutForm?.querySelector('.checkout-submit');
+            if (checkoutForm && submitButton) {
+                checkoutForm.addEventListener('submit', function() {
+                    if (submitButton.disabled) return;
+                    submitButton.disabled = true;
+                    submitButton.textContent = 'ĐANG XỬ LÝ...';
+                });
+            }
 
             const applyButton = document.getElementById('apply-voucher-button');
             const removeButton = document.getElementById('remove-voucher-button');
@@ -717,6 +741,8 @@
                 const voucherValue = document.getElementById('checkout-voucher-discount');
                 const voucherCodeRow = document.getElementById('checkout-voucher-code-row');
                 const voucherCodeLabel = document.getElementById('checkout-voucher-code-label');
+                const shippingFeeEl = document.getElementById('checkout-shipping-fee');
+                const shippingNoteEl = document.getElementById('checkout-shipping-note');
                 const total = document.getElementById('checkout-total');
 
                 if (gross) gross.textContent = formatMoney(data.gross_total);
@@ -727,6 +753,25 @@
                 if (voucherCodeLabel) voucherCodeLabel.textContent = data.voucher_code || '';
                 if (voucherCodeRow) voucherCodeRow.style.display = data.voucher_code ? '' : 'none';
                 removeButton.style.display = data.voucher_code ? '' : 'none';
+
+                if (shippingFeeEl && typeof data.shipping_fee !== 'undefined') {
+                    const fee = Number(data.shipping_fee || 0);
+                    shippingFeeEl.textContent = fee === 0 ? 'Miễn phí' : formatMoney(fee);
+                    shippingFeeEl.style.color = fee === 0 ? '#16a34a' : '#222';
+                }
+
+                if (shippingNoteEl && typeof data.shipping_fee !== 'undefined' && typeof data.free_shipping_threshold !== 'undefined') {
+                    const fee = Number(data.shipping_fee || 0);
+                    const threshold = Number(data.free_shipping_threshold || 0);
+                    const subtotal = Number(data.subtotal || 0);
+                    if (fee === 0) {
+                        shippingNoteEl.textContent = 'Đơn hàng đủ điều kiện miễn phí vận chuyển (từ ' + formatMoney(threshold) + ').';
+                    } else {
+                        const remaining = Math.max(0, threshold - subtotal);
+                        shippingNoteEl.textContent = 'Miễn phí vận chuyển cho đơn từ ' + formatMoney(threshold) + ' (còn thiếu ' + formatMoney(remaining) + ').';
+                    }
+                }
+
                 if (total) total.textContent = formatMoney(data.total);
             }
 

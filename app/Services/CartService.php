@@ -232,16 +232,35 @@ class CartService
      */
     public function clear(): void
     {
+        $this->clearSession();
+        $this->clearDatabaseCart();
+    }
+
+    /**
+     * Xóa giỏ hàng lưu trong Session.
+     */
+    public function clearSession(): void
+    {
         Session::forget(self::SESSION_KEY);
+    }
 
-        if (Auth::check() && $this->hasDatabaseCartTables()) {
-            $cartModel = GioHang::query()
-                ->where('tai_khoan_id', (int) Auth::id())
-                ->first();
+    /**
+     * Xóa giỏ hàng lưu trong Database của tài khoản đang đăng nhập (hoặc tài khoản chỉ định).
+     */
+    public function clearDatabaseCart(?int $accountId = null): void
+    {
+        $resolvedAccountId = $accountId ?? (Auth::check() ? (int) Auth::id() : null);
 
-            if ($cartModel) {
-                $cartModel->chiTiets()->delete();
-            }
+        if ($resolvedAccountId === null || ! $this->hasDatabaseCartTables()) {
+            return;
+        }
+
+        $cartModel = GioHang::query()
+            ->where('tai_khoan_id', $resolvedAccountId)
+            ->first();
+
+        if ($cartModel) {
+            $cartModel->chiTiets()->delete();
         }
     }
 
@@ -340,6 +359,8 @@ class CartService
             'subtotal' => 0,
             'voucher_discount' => 0,
             'total_discount' => 0,
+            'shipping_fee' => 0,
+            'free_shipping_threshold' => CheckoutService::FREE_SHIPPING_THRESHOLD,
             'total' => 0,
             'voucher' => null,
             'voucher_code' => null,
@@ -422,6 +443,9 @@ class CartService
         }
 
         $subtotal = max(0, $grossTotal - $promotionDiscount);
+        $shippingFee = $subtotal > 0 && $subtotal < CheckoutService::FREE_SHIPPING_THRESHOLD
+            ? CheckoutService::STANDARD_SHIPPING_FEE
+            : 0;
 
         return [
             'lines' => $lines,
@@ -430,7 +454,9 @@ class CartService
             'subtotal' => $subtotal,
             'voucher_discount' => 0,
             'total_discount' => $promotionDiscount,
-            'total' => $subtotal,
+            'shipping_fee' => $shippingFee,
+            'free_shipping_threshold' => CheckoutService::FREE_SHIPPING_THRESHOLD,
+            'total' => $subtotal + $shippingFee,
             'voucher' => null,
             'voucher_code' => null,
         ];
@@ -487,6 +513,36 @@ class CartService
     }
 
     /**
+     * Khóa và đọc giỏ hàng Database của tài khoản trong transaction thanh toán
+     * để tránh xử lý trùng đơn khi gửi nhiều yêu cầu đặt hàng đồng thời.
+     *
+     * @return array<string, array{product_id: int, variant_id: ?int, quantity: int}>
+     */
+    public function lockAndGetDatabaseCart(int $accountId): array
+    {
+        if (! $this->hasDatabaseCartTables()) {
+            return [];
+        }
+
+        $cartModel = GioHang::query()
+            ->where('tai_khoan_id', $accountId)
+            ->lockForUpdate()
+            ->first();
+
+        if (! $cartModel) {
+            return [];
+        }
+
+        $details = $cartModel->chiTiets()
+            ->with('variant')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        return $this->mapDatabaseDetailsToCart($details);
+    }
+
+    /**
      * @return array<string, array{product_id: int, variant_id: ?int, quantity: int}>
      */
     private function getDatabaseCart(int $accountId): array
@@ -500,8 +556,17 @@ class CartService
             return [];
         }
 
+        return $this->mapDatabaseDetailsToCart($cartModel->chiTiets);
+    }
+
+    /**
+     * @param  iterable<int, ChiTietGioHang>  $details
+     * @return array<string, array{product_id: int, variant_id: ?int, quantity: int}>
+     */
+    private function mapDatabaseDetailsToCart(iterable $details): array
+    {
         $items = [];
-        foreach ($cartModel->chiTiets as $detail) {
+        foreach ($details as $detail) {
             $productId = (int) ($detail->san_pham_id ?: $detail->variant?->product_id);
             $variantId = $detail->product_variant_id ? (int) $detail->product_variant_id : null;
             $quantity = (int) $detail->so_luong;

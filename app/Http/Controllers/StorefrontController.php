@@ -337,17 +337,25 @@ class StorefrontController extends Controller
         }
 
         // Chỉ lấy voucher tại bước thanh toán
-        $voucherCode = $request->query(
-            'voucher_code',
-            Session::get('checkout_voucher_code')
-        );
+        $queryVoucherCode = $request->query('voucher_code');
+        $voucherCode = $queryVoucherCode ?? Session::get('checkout_voucher_code');
 
         $voucherCode = is_string($voucherCode)
             ? trim($voucherCode)
             : null;
 
         // Tính tổng tiền và giảm giá voucher tại checkout
-        $quote = $checkout->quote($cart, $voucherCode);
+        try {
+            $quote = $checkout->quote($cart, $voucherCode);
+        } catch (ValidationException $exception) {
+            if ($queryVoucherCode === null && Session::has('checkout_voucher_code') && array_key_exists('voucher_code', $exception->errors())) {
+                Session::forget('checkout_voucher_code');
+                $voucherCode = null;
+                $quote = $checkout->quote($cart, null);
+            } else {
+                throw $exception;
+            }
+        }
 
         // Lưu mã voucher hợp lệ trong session checkout
         if ($quote['voucher_code'] !== null) {
@@ -359,6 +367,8 @@ class StorefrontController extends Controller
             $voucherCode = $quote['voucher_code'];
         }
 
+        $customer = $this->prefillAuthenticatedCustomer();
+
         $paymentMethods = DB::table('phuong_thuc_thanh_toans')
             ->where('trang_thai', true)
             ->orderBy('id')
@@ -366,11 +376,48 @@ class StorefrontController extends Controller
 
         return view('storefront.checkout', [
             'quote' => $quote,
-            'customer' => [],
+            'customer' => $customer,
             'paymentMethods' => $paymentMethods,
             'voucherCode' => $voucherCode,
             'bankTransfer' => config('aovu_payment.bank_transfer'),
         ]);
+    }
+
+    /**
+     * Lấy thông tin tài khoản đang đăng nhập để điền sẵn vào form đặt hàng.
+     *
+     * @return array<string, string>
+     */
+    private function prefillAuthenticatedCustomer(): array
+    {
+        if (! auth()->check()) {
+            return [];
+        }
+
+        /** @var \App\Models\TaiKhoan $account */
+        $account = auth()->user();
+        $defaultAddress = null;
+
+        if (Schema::hasTable('dia_chis')) {
+            $defaultAddress = $account->diaChiMacDinh()->first()
+                ?? $account->diaChis()->orderByDesc('id')->first();
+        }
+
+        $addressText = $defaultAddress?->dia_chi_day_du;
+        if (! is_string($addressText) || trim($addressText) === '') {
+            $addressText = (string) ($account->dia_chi ?? '');
+        }
+
+        return [
+            'ten_nguoi_nhan' => filled($account->ho_ten)
+                ? (string) $account->ho_ten
+                : (string) ($defaultAddress?->ten_nguoi_nhan ?? ''),
+            'email_nguoi_nhan' => (string) ($account->email ?? ''),
+            'sdt_nguoi_nhan' => filled($account->so_dien_thoai)
+                ? (string) $account->so_dien_thoai
+                : (string) ($defaultAddress?->sdt_nguoi_nhan ?? ''),
+            'dia_chi_nguoi_nhan' => $addressText,
+        ];
     }
 
     /**
@@ -426,7 +473,10 @@ class StorefrontController extends Controller
                 'voucher_code' => $quote['voucher_code'],
                 'gross_total' => (int) $quote['gross_total'],
                 'promotion_discount' => (int) $quote['promotion_discount'],
+                'subtotal' => (int) $quote['subtotal'],
                 'voucher_discount' => (int) $quote['voucher_discount'],
+                'shipping_fee' => (int) $quote['shipping_fee'],
+                'free_shipping_threshold' => (int) $quote['free_shipping_threshold'],
                 'total' => (int) $quote['total'],
             ]);
         }
@@ -471,7 +521,10 @@ class StorefrontController extends Controller
                 'voucher_code' => null,
                 'gross_total' => (int) $quote['gross_total'],
                 'promotion_discount' => (int) $quote['promotion_discount'],
+                'subtotal' => (int) $quote['subtotal'],
                 'voucher_discount' => (int) $quote['voucher_discount'],
+                'shipping_fee' => (int) $quote['shipping_fee'],
+                'free_shipping_threshold' => (int) $quote['free_shipping_threshold'],
                 'total' => (int) $quote['total'],
             ]);
         }
@@ -596,7 +649,6 @@ class StorefrontController extends Controller
             $confirmation['payment_status_label'] = 'Chưa thanh toán';
         }
 
-        $cartService->clear();
         Session::forget('checkout_voucher_code');
 
         Session::put(

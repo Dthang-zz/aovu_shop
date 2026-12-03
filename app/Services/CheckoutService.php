@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\TaiKhoan;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -16,8 +17,13 @@ class CheckoutService
 {
     public const VOUCHER_PERCENTAGE = 1;
 
+    public const FREE_SHIPPING_THRESHOLD = 499_000;
+
+    public const STANDARD_SHIPPING_FEE = 30_000;
+
     public function __construct(
-        private PromotionPricingService $promotionPricing
+        private PromotionPricingService $promotionPricing,
+        private ?CartService $cartService = null
     ) {}
 
     /**
@@ -51,7 +57,10 @@ class CheckoutService
             $productIds[] = (int) $productId;
         }
 
-        $productQuery = Product::query()->where('trang_thai', true)->whereIn('id', array_unique($productIds));
+        $productQuery = Product::query()
+            ->where('trang_thai', true)
+            ->whereIn('id', array_unique($productIds))
+            ->orderBy('id');
         if ($lockRows) $productQuery->lockForUpdate();
         $products = $productQuery->get()->keyBy('id');
         if ($products->count() !== count(array_unique($productIds))) {
@@ -63,7 +72,8 @@ class CheckoutService
         if ($variantIds->isNotEmpty()) {
             $variantQuery = ProductVariant::query()
                 ->whereIn('id', $variantIds)
-                ->where('status', 'active');
+                ->where('status', 'active')
+                ->orderBy('id');
             if ($lockRows) $variantQuery->lockForUpdate();
             $variants = $variantQuery->get()->keyBy('id');
             if ($variants->count() !== $variantIds->count()) {
@@ -136,6 +146,8 @@ class CheckoutService
         $subtotal = $grossTotal - $promotionDiscount;
         $voucher = $this->findValidVoucher($voucherCode, $subtotal, $lockRows);
         $voucherDiscount = $this->voucherDiscount($voucher, $subtotal);
+        $shippingFee = $this->calculateShippingFee($subtotal);
+        $total = max(0, $subtotal - $voucherDiscount) + $shippingFee;
 
         return [
             'lines' => $lines,
@@ -144,10 +156,26 @@ class CheckoutService
             'subtotal' => $subtotal,
             'voucher_discount' => $voucherDiscount,
             'total_discount' => $promotionDiscount + $voucherDiscount,
-            'total' => max(0, $subtotal - $voucherDiscount),
+            'shipping_fee' => $shippingFee,
+            'free_shipping_threshold' => self::FREE_SHIPPING_THRESHOLD,
+            'total' => $total,
             'voucher' => $voucher,
             'voucher_code' => $voucher?->ma_voucher,
         ];
+    }
+
+    /**
+     * Tính phí vận chuyển dựa trên giá trị đơn hàng sau khuyến mãi sản phẩm.
+     */
+    public function calculateShippingFee(int $subtotal): int
+    {
+        if ($subtotal <= 0) {
+            return 0;
+        }
+
+        return $subtotal >= self::FREE_SHIPPING_THRESHOLD
+            ? 0
+            : self::STANDARD_SHIPPING_FEE;
     }
 
     /**
@@ -159,7 +187,7 @@ class CheckoutService
         ?string $voucherCode,
         int $paymentMethodId
     ): array {
-        return DB::transaction(function () use (
+        $confirmation = DB::transaction(function () use (
             $customer,
             $cart,
             $voucherCode,
@@ -180,9 +208,20 @@ class CheckoutService
                 ]);
             }
 
+            // Nếu đã đăng nhập, khóa và đọc lại giỏ hàng DB trong transaction để chống đặt trùng khi bấm đúp.
+            $lockedCart = $cart;
+            if (Auth::check() && Schema::hasTable('gio_hangs') && Schema::hasTable('chi_tiet_gio_hangs')) {
+                $lockedCart = $this->cartService()->lockAndGetDatabaseCart((int) Auth::id());
+                if ($lockedCart === []) {
+                    throw ValidationException::withMessages([
+                        'cart' => 'Giỏ hàng đang trống hoặc đơn hàng đã được xử lý.',
+                    ]);
+                }
+            }
+
             // Tính lại giá và kiểm tra tồn kho trước khi đặt hàng.
             $quote = $this->quote(
-                $cart,
+                $lockedCart,
                 $voucherCode,
                 true
             );
@@ -208,7 +247,7 @@ class CheckoutService
                 'ngay_dat' => now(),
 
                 'tien_hang' => $quote['gross_total'],
-                'phi_van_chuyen' => 0,
+                'phi_van_chuyen' => $quote['shipping_fee'],
 
                 'voucher_id' => $quote['voucher']?->id,
 
@@ -306,33 +345,65 @@ class CheckoutService
                 DB::table('chi_tiet_don_hangs')->insert($availableItemData);
             }
 
-            // Tăng lượt sử dụng voucher.
+            // Tăng lượt sử dụng voucher có kiểm tra giới hạn tại tầng SQL.
             if ($quote['voucher'] !== null) {
-                DB::table('vouchers')
+                $voucherUpdated = DB::table('vouchers')
                     ->where('id', $quote['voucher']->id)
+                    ->where(function ($query): void {
+                        $query->whereNull('so_luong')
+                            ->orWhereRaw('COALESCE(da_su_dung, 0) < so_luong');
+                    })
                     ->update([
                         'da_su_dung' => DB::raw(
                             'COALESCE(da_su_dung, 0) + 1'
                         ),
                     ]);
+
+                if ($voucherUpdated === 0) {
+                    throw ValidationException::withMessages([
+                        'voucher_code' => 'Voucher đã hết lượt sử dụng.',
+                    ]);
+                }
+            }
+
+            // Xóa giỏ hàng trong DB cùng transaction với tạo đơn & trừ tồn kho.
+            if (Auth::check()) {
+                $this->cartService()->clearDatabaseCart((int) Auth::id());
             }
 
             return [
                 'order_code' => $orderCode,
+                'subtotal' => $quote['subtotal'],
+                'shipping_fee' => $quote['shipping_fee'],
+                'total_discount' => $quote['total_discount'],
                 'total' => $quote['total'],
                 'payment_method' => $paymentMethod->ten_phuong_thuc,
             ];
         });
+
+        // Chỉ xóa giỏ hàng Session sau khi transaction DB đã commit thành công.
+        $this->cartService()->clearSession();
+
+        return $confirmation;
+    }
+
+    private function cartService(): CartService
+    {
+        return $this->cartService ??= app(CartService::class);
     }
 
     /**
-     * Liên kết đơn hàng với tài khoản khách hàng.
+     * Liên kết đơn hàng với tài khoản khách hàng (ưu tiên tài khoản đang đăng nhập).
      */
     private function resolveCustomerAccountId(
         array $customer
     ): ?int {
         if (! Schema::hasTable('tai_khoans')) {
             return null;
+        }
+
+        if (Auth::check()) {
+            return (int) Auth::id();
         }
 
         $email = Str::lower(
