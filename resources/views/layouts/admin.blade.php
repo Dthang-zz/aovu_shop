@@ -356,12 +356,8 @@
                         </li>
                         <li class="nav-header">KHÁCH HÀNG & TIỆN ÍCH</li>
                         <li class="nav-item">
-<<<<<<< HEAD
-                            <a href="{{ route('admin.users.index') }}" class="nav-link {{ request()->routeIs('admin.users.*') ? 'active' : '' }}">
-=======
                             <a href="{{ route('admin.users.index') }}"
                                 class="nav-link {{ request()->routeIs('admin.users.*') ? 'active' : '' }}">
->>>>>>> main
                                 <i class="nav-icon fas fa-users"></i>
                                 <p>Khách hàng</p>
                             </a>

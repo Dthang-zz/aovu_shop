@@ -25,19 +25,17 @@ return new class extends Migration
         if (Schema::hasTable('chi_tiet_don_hangs') && Schema::hasTable('product_variants')
             && Schema::hasColumn('chi_tiet_don_hangs', 'product_variant_id')
             && Schema::hasColumn('product_variants', 'product_id')) {
-            DB::table('chi_tiet_don_hangs as items')
-                ->join('product_variants as variants', 'variants.id', '=', 'items.product_variant_id')
-                ->whereNull('items.san_pham_id')
-                ->update(['items.san_pham_id' => DB::raw('variants.product_id')]);
+            DB::statement(
+                'UPDATE chi_tiet_don_hangs SET san_pham_id = (SELECT variants.product_id FROM product_variants AS variants WHERE variants.id = chi_tiet_don_hangs.product_variant_id LIMIT 1) WHERE san_pham_id IS NULL AND product_variant_id IS NOT NULL AND EXISTS (SELECT 1 FROM product_variants AS variants WHERE variants.id = chi_tiet_don_hangs.product_variant_id)'
+            );
         }
 
         if (Schema::hasTable('chi_tiet_don_hangs') && Schema::hasTable('bien_thes')
             && Schema::hasColumn('chi_tiet_don_hangs', 'bien_the_id')
             && Schema::hasColumn('bien_thes', 'san_pham_id')) {
-            DB::table('chi_tiet_don_hangs as items')
-                ->join('bien_thes as variants', 'variants.id', '=', 'items.bien_the_id')
-                ->whereNull('items.san_pham_id')
-                ->update(['items.san_pham_id' => DB::raw('variants.san_pham_id')]);
+            DB::statement(
+                'UPDATE chi_tiet_don_hangs SET san_pham_id = (SELECT variants.san_pham_id FROM bien_thes AS variants WHERE variants.id = chi_tiet_don_hangs.bien_the_id LIMIT 1) WHERE san_pham_id IS NULL AND bien_the_id IS NOT NULL AND EXISTS (SELECT 1 FROM bien_thes AS variants WHERE variants.id = chi_tiet_don_hangs.bien_the_id)'
+            );
         }
 
         // Carry stock to each product. Prefer new ProductVariant rows, but fall back to the
@@ -69,10 +67,9 @@ return new class extends Migration
         if (Schema::hasTable('support_return_workflows') && Schema::hasTable('product_variants')
             && Schema::hasColumn('support_return_workflows', 'replacement_variant_id')
             && Schema::hasColumn('product_variants', 'product_id')) {
-            DB::table('support_return_workflows as workflows')
-                ->join('product_variants as variants', 'variants.id', '=', 'workflows.replacement_variant_id')
-                ->whereNull('workflows.replacement_product_id')
-                ->update(['workflows.replacement_product_id' => DB::raw('variants.product_id')]);
+            DB::statement(
+                'UPDATE support_return_workflows SET replacement_product_id = (SELECT variants.product_id FROM product_variants AS variants WHERE variants.id = support_return_workflows.replacement_variant_id LIMIT 1) WHERE replacement_product_id IS NULL AND replacement_variant_id IS NOT NULL AND EXISTS (SELECT 1 FROM product_variants AS variants WHERE variants.id = support_return_workflows.replacement_variant_id)'
+            );
         }
     }
 

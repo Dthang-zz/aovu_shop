@@ -2,12 +2,6 @@
 
 namespace App\Models;
 
-<<<<<<< HEAD
-use Illuminate\Database\Eloquent\Model;
-
-class Voucher extends Model
-{
-=======
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -21,18 +15,10 @@ class Voucher extends Model
     public const STATUS_INACTIVE = 0;
     public const STATUS_ACTIVE = 1;
 
->>>>>>> main
     protected $table = 'vouchers';
 
     public $timestamps = false;
 
-<<<<<<< HEAD
-    // Loại giảm: 1 = Phần trăm (%), 2 = Tiền cố định (VNĐ)
-    public const TYPE_PERCENT = 1;
-    public const TYPE_FIXED = 2;
-
-=======
->>>>>>> main
     protected $fillable = [
         'ma_voucher',
         'mo_ta',
@@ -51,15 +37,9 @@ class Voucher extends Model
     {
         return [
             'loai_giam' => 'integer',
-<<<<<<< HEAD
-            'gia_tri_giam' => 'decimal:0',
-            'giam_toi_da' => 'decimal:0',
-            'don_toi_thieu' => 'decimal:0',
-=======
             'gia_tri_giam' => 'integer',
             'giam_toi_da' => 'integer',
             'don_toi_thieu' => 'integer',
->>>>>>> main
             'so_luong' => 'integer',
             'da_su_dung' => 'integer',
             'ngay_bat_dau' => 'datetime',
@@ -68,25 +48,6 @@ class Voucher extends Model
         ];
     }
 
-<<<<<<< HEAD
-    public function getGiaTriFormatAttribute(): string
-    {
-        if ($this->loai_giam === self::TYPE_PERCENT) {
-            return (int)$this->gia_tri_giam . '%';
-        }
-
-        return '₫ ' . number_format($this->gia_tri_giam);
-    }
-
-    public function isValid(): bool
-    {
-        if (!$this->trang_thai) return false;
-        if ($this->ngay_bat_dau && now()->lt($this->ngay_bat_dau)) return false;
-        if ($this->ngay_ket_thuc && now()->gt($this->ngay_ket_thuc)) return false;
-        if ($this->so_luong > 0 && $this->da_su_dung >= $this->so_luong) return false;
-
-        return true;
-=======
     public function scopeSearch(Builder $query, ?string $keyword): Builder
     {
         $keyword = trim((string) $keyword);
@@ -186,6 +147,16 @@ class Voucher extends Model
             ',',
             '.'
         ) . ' VNĐ';
+    }
+
+    public function getGiaTriFormatAttribute(): string
+    {
+        return $this->formattedDiscount();
+    }
+
+    public function isValid(): bool
+    {
+        return $this->isRunning();
     }
 
     public function isExpired(): bool
@@ -290,6 +261,5 @@ class Voucher extends Model
         return DB::table('don_hangs')
             ->where('voucher_id', $this->getKey())
             ->exists();
->>>>>>> main
     }
 }

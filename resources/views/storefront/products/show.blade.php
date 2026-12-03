@@ -63,6 +63,7 @@
                             <label for="quantity">Số lượng</label>
                             <input id="quantity" type="number" name="quantity" value="{{ old('quantity', 1) }}" class="form-control" min="1" max="100" required>
                         </div>
+                        <div id="cart-ajax-feedback" class="alert d-none mb-3" role="alert"></div>
                         <button type="submit" id="add-to-cart-button" class="btn btn-primary" @disabled($hasVariants || (int) ($product->so_luong_ton ?? 0) < 1)><i class="fas fa-cart-plus mr-1"></i>{{ $hasVariants ? 'Chọn phân loại' : ((int) ($product->so_luong_ton ?? 0) < 1 ? 'Hết hàng' : 'Thêm vào giỏ') }}</button>
                     </form>
                 </div>
@@ -115,6 +116,77 @@
         })();
         </script>
     @endif
+
+    <script>
+        (() => {
+            const form = document.getElementById('product-cart-form');
+            const button = document.getElementById('add-to-cart-button');
+            const feedback = document.getElementById('cart-ajax-feedback');
+            const headerBadge = document.getElementById('header-cart-count');
+            const cartUrl = @json(route('shop.cart'));
+
+            if (!form || !button || !feedback) return;
+
+            const showFeedback = (type, message, includeCartLink = false) => {
+                feedback.className = `alert alert-${type} mb-3`;
+                feedback.textContent = message;
+                if (includeCartLink) {
+                    const space = document.createTextNode(' ');
+                    const link = document.createElement('a');
+                    link.href = cartUrl;
+                    link.className = 'alert-link';
+                    link.textContent = 'Xem giỏ hàng';
+                    feedback.appendChild(space);
+                    feedback.appendChild(link);
+                }
+                feedback.classList.remove('d-none');
+            };
+
+            form.addEventListener('submit', async (event) => {
+                event.preventDefault();
+
+                const originalHtml = button.innerHTML;
+                const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content')
+                    || form.querySelector('input[name="_token"]')?.value
+                    || '';
+
+                button.disabled = true;
+                button.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i>Đang thêm...';
+
+                try {
+                    const response = await fetch(form.action, {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: {
+                            'Accept': 'application/json',
+                            'X-Requested-With': 'XMLHttpRequest',
+                            'X-CSRF-TOKEN': csrfToken
+                        },
+                        body: new FormData(form)
+                    });
+
+                    const data = await response.json();
+                    if (!response.ok || !data.success) {
+                        const firstError = data.errors ? Object.values(data.errors).flat()[0] : null;
+                        throw new Error(firstError || data.message || 'Không thể thêm sản phẩm vào giỏ hàng.');
+                    }
+
+                    if (headerBadge && typeof data.cart_count !== 'undefined') {
+                        const count = Number(data.cart_count || 0);
+                        headerBadge.textContent = String(count);
+                        headerBadge.classList.toggle('d-none', count <= 0);
+                    }
+
+                    showFeedback('success', data.message || 'Đã thêm sản phẩm vào giỏ hàng.', true);
+                } catch (error) {
+                    showFeedback('danger', error.message || 'Có lỗi xảy ra khi thêm vào giỏ hàng.');
+                } finally {
+                    button.disabled = false;
+                    button.innerHTML = originalHtml;
+                }
+            });
+        })();
+    </script>
 
     <section class="card storefront-card mt-4" aria-labelledby="product-reviews-heading">
         <div class="card-header bg-white">

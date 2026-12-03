@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Banner;
 use App\Models\Product;
+use App\Services\CartService;
 use App\Services\CheckoutService;
 use App\Services\PromotionPricingService;
 use Illuminate\Contracts\View\View;
@@ -100,46 +101,51 @@ class StorefrontController extends Controller
     /**
      * Thêm sản phẩm vào giỏ hàng.
      */
-    public function addToCart(Request $request): RedirectResponse
+    public function addToCart(Request $request, CartService $cartService): JsonResponse|RedirectResponse
     {
-        $data = $request->validate([
-            'product_id' => ['required', 'integer', 'exists:san_phams,id'],
-            'variant_id' => ['nullable', 'integer'],
-            'quantity' => ['required', 'integer', 'min:1', 'max:100'],
-        ]);
+        try {
+            $data = $request->validate([
+                'product_id' => ['required', 'integer', 'exists:san_phams,id'],
+                'variant_id' => ['nullable', 'integer'],
+                'quantity' => ['required', 'integer', 'min:1', 'max:100'],
+            ], [
+                'product_id.required' => 'Thiếu thông tin sản phẩm.',
+                'product_id.exists' => 'Sản phẩm không tồn tại.',
+                'quantity.required' => 'Vui lòng nhập số lượng.',
+                'quantity.integer' => 'Số lượng không hợp lệ.',
+                'quantity.min' => 'Số lượng phải lớn hơn 0.',
+                'quantity.max' => 'Mỗi lần thêm tối đa 100 sản phẩm.',
+            ]);
 
-        $product = Product::query()->where('trang_thai', true)->findOrFail($data['product_id']);
-        $availableVariants = $product->variants()->where('status', 'active')->exists();
-        $variant = null;
-        if ($availableVariants) {
-            if (empty($data['variant_id'])) {
-                throw ValidationException::withMessages(['variant_id' => 'Vui lòng chọn đầy đủ thuộc tính sản phẩm.']);
+            $variantId = isset($data['variant_id']) && $data['variant_id'] !== '' && $data['variant_id'] !== null
+                ? (int) $data['variant_id']
+                : null;
+
+            $result = $cartService->addItem(
+                (int) $data['product_id'],
+                $variantId,
+                (int) $data['quantity']
+            );
+        } catch (ValidationException $exception) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => (string) (collect($exception->errors())->flatten()->first() ?: 'Không thể thêm sản phẩm vào giỏ hàng.'),
+                    'errors' => $exception->errors(),
+                ], 422);
             }
-            $variant = $product->variants()->where('status', 'active')->find($data['variant_id']);
-            if (! $variant) {
-                throw ValidationException::withMessages(['variant_id' => 'Biến thể sản phẩm không hợp lệ hoặc đã ngừng kinh doanh.']);
-            }
-        } elseif (! empty($data['variant_id'])) {
-            throw ValidationException::withMessages(['variant_id' => 'Sản phẩm này không có biến thể hợp lệ.']);
+
+            throw $exception;
         }
 
-        $cart = $this->normalizeCart(Session::get('storefront_cart', []));
-        $key = $variant ? 'variant-'.$variant->id : 'product-'.$product->id;
-        $nextQuantity = (int) ($cart[$key]['quantity'] ?? 0) + (int) $data['quantity'];
-        $availableStock = $variant ? (int) $variant->stock : (int) $product->so_luong_ton;
-
-        if ($nextQuantity > $availableStock) {
-            return back()->withErrors([
-                'quantity' => 'Số lượng vượt quá tồn kho hiện tại của phân loại đã chọn.',
-            ])->withInput();
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Đã thêm sản phẩm vào giỏ hàng.',
+                'item' => $result,
+                'cart_count' => $result['cart_count'],
+            ]);
         }
-
-        $cart[$key] = [
-            'product_id' => $product->id,
-            'variant_id' => $variant?->id,
-            'quantity' => $nextQuantity,
-        ];
-        Session::put('storefront_cart', $cart);
 
         return redirect()->route('shop.cart')->with('success', 'Đã thêm sản phẩm vào giỏ hàng.');
     }
@@ -147,53 +153,112 @@ class StorefrontController extends Controller
     /**
      * Trang giỏ hàng.
      */
-    public function cart(CheckoutService $checkout): View|RedirectResponse
+    public function cart(CartService $cartService, CheckoutService $checkout): View
     {
-        $cart = $this->normalizeCart(Session::get('storefront_cart', []));
-        Session::put('storefront_cart', $cart);
+        $cart = $cartService->getCart();
 
         if ($cart === []) {
-            return redirect()
-                ->route('shop.products.index')
-                ->with('info', 'Giỏ hàng đang trống.');
+            return view('storefront.cart', [
+                'quote' => $cartService->emptyQuote(),
+                'cartError' => null,
+                'canCheckout' => false,
+            ]);
+        }
+
+        $cartError = null;
+        $canCheckout = true;
+
+        try {
+            $quote = $checkout->quote($cart);
+        } catch (ValidationException $exception) {
+            $cartError = (string) (collect($exception->errors())->flatten()->first() ?: 'Một số sản phẩm trong giỏ hàng cần được kiểm tra lại.');
+            $quote = $cartService->buildSafeDisplayQuote($cart);
+            $canCheckout = false;
         }
 
         return view('storefront.cart', [
-            'quote' => $checkout->quote($cart),
+            'quote' => $quote,
+            'cartError' => $cartError,
+            'canCheckout' => $canCheckout,
         ]);
     }
 
     /**
      * Cập nhật số lượng trong giỏ hàng.
      */
-    public function updateCart(Request $request, string $item): RedirectResponse
-    {
-        $data = $request->validate([
-            'quantity' => ['required', 'integer', 'min:1', 'max:100'],
-        ]);
+    public function updateCart(
+        Request $request,
+        string $item,
+        CartService $cartService,
+        CheckoutService $checkout
+    ): JsonResponse|RedirectResponse {
+        try {
+            $data = $request->validate([
+                'quantity' => ['required', 'integer', 'min:1', 'max:100'],
+            ], [
+                'quantity.required' => 'Vui lòng nhập số lượng.',
+                'quantity.integer' => 'Số lượng không hợp lệ.',
+                'quantity.min' => 'Số lượng phải lớn hơn 0.',
+                'quantity.max' => 'Số lượng tối đa cho mỗi sản phẩm là 100.',
+            ]);
 
-        $cart = $this->normalizeCart(Session::get('storefront_cart', []));
-        if (! isset($cart[$item])) {
+            $updated = $cartService->updateItemQuantity($item, (int) $data['quantity']);
+        } catch (ValidationException $exception) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => (string) (collect($exception->errors())->flatten()->first() ?: 'Số lượng không hợp lệ.'),
+                    'errors' => $exception->errors(),
+                ], 422);
+            }
+
+            throw $exception;
+        }
+
+        if ($updated === null) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Sản phẩm không tồn tại trong giỏ hàng.',
+                ], 404);
+            }
+
             abort(404);
         }
 
-        $product = Product::query()->findOrFail($cart[$item]['product_id']);
-        $variant = ! empty($cart[$item]['variant_id'])
-            ? $product->variants()->where('status', 'active')->find($cart[$item]['variant_id'])
-            : null;
-        if (! empty($cart[$item]['variant_id']) && ! $variant) {
-            return back()->withErrors(['quantity' => 'Phân loại này hiện không còn kinh doanh.']);
-        }
-        $quantity = (int) $data['quantity'];
-        $availableStock = $variant ? (int) $variant->stock : (int) $product->so_luong_ton;
-        if ($quantity > $availableStock) {
-            return back()->withErrors([
-                'quantity' => 'Số lượng vượt quá tồn kho hiện tại của phân loại đã chọn.',
-            ])->withInput();
-        }
+        if ($request->expectsJson()) {
+            $cart = $cartService->getCart();
+            $cartError = null;
+            $canCheckout = true;
 
-        $cart[$item]['quantity'] = $quantity;
-        Session::put('storefront_cart', $cart);
+            try {
+                $quote = $checkout->quote($cart);
+            } catch (ValidationException $exception) {
+                $cartError = (string) (collect($exception->errors())->flatten()->first() ?: '');
+                $quote = $cartService->buildSafeDisplayQuote($cart);
+                $canCheckout = false;
+            }
+
+            $updatedLine = collect($quote['lines'])->firstWhere('cart_key', $item);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Đã cập nhật giỏ hàng.',
+                'cart_key' => $item,
+                'quantity' => (int) ($updatedLine['quantity'] ?? $updated['quantity']),
+                'available_stock' => (int) $updated['available_stock'],
+                'unit_price' => (int) ($updatedLine['unit_price'] ?? 0),
+                'line_promotion_discount' => (int) ($updatedLine['promotion_discount'] ?? 0),
+                'line_total' => (int) ($updatedLine['line_total'] ?? 0),
+                'gross_total' => (int) $quote['gross_total'],
+                'promotion_discount' => (int) $quote['promotion_discount'],
+                'subtotal' => (int) $quote['subtotal'],
+                'total' => (int) $quote['total'],
+                'cart_count' => (int) $updated['cart_count'],
+                'can_checkout' => $canCheckout,
+                'cart_error' => $cartError,
+            ]);
+        }
 
         return redirect()->route('shop.cart')->with('success', 'Đã cập nhật giỏ hàng.');
     }
@@ -201,17 +266,54 @@ class StorefrontController extends Controller
     /**
      * Xóa sản phẩm khỏi giỏ hàng.
      */
-    public function removeFromCart(string $item): RedirectResponse
-    {
-        $cart = $this->normalizeCart(Session::get('storefront_cart', []));
+    public function removeFromCart(
+        Request $request,
+        string $item,
+        CartService $cartService,
+        CheckoutService $checkout
+    ): JsonResponse|RedirectResponse {
+        if (! $cartService->removeItem($item)) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Sản phẩm không tồn tại trong giỏ hàng.',
+                ], 404);
+            }
 
-        if (! isset($cart[$item])) {
             abort(404);
         }
 
-        unset($cart[$item]);
+        if ($request->expectsJson()) {
+            $cart = $cartService->getCart();
+            $cartError = null;
+            $canCheckout = $cart !== [];
 
-        Session::put('storefront_cart', $cart);
+            if ($cart === []) {
+                $quote = $cartService->emptyQuote();
+            } else {
+                try {
+                    $quote = $checkout->quote($cart);
+                } catch (ValidationException $exception) {
+                    $cartError = (string) (collect($exception->errors())->flatten()->first() ?: '');
+                    $quote = $cartService->buildSafeDisplayQuote($cart);
+                    $canCheckout = false;
+                }
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Đã xóa sản phẩm khỏi giỏ hàng.',
+                'cart_key' => $item,
+                'is_empty' => $cart === [],
+                'cart_count' => $cartService->count(),
+                'gross_total' => (int) $quote['gross_total'],
+                'promotion_discount' => (int) $quote['promotion_discount'],
+                'subtotal' => (int) $quote['subtotal'],
+                'total' => (int) $quote['total'],
+                'can_checkout' => $canCheckout,
+                'cart_error' => $cartError,
+            ]);
+        }
 
         return redirect()
             ->route('shop.cart')
@@ -223,9 +325,10 @@ class StorefrontController extends Controller
      */
     public function checkout(
         Request $request,
+        CartService $cartService,
         CheckoutService $checkout
     ): View|RedirectResponse {
-        $cart = $this->normalizeCart(Session::get('storefront_cart', []));
+        $cart = $cartService->getCart();
 
         if ($cart === []) {
             return redirect()
@@ -275,6 +378,7 @@ class StorefrontController extends Controller
      */
     public function applyVoucher(
         Request $request,
+        CartService $cartService,
         CheckoutService $checkout
     ): JsonResponse|RedirectResponse {
         $data = $request->validate([
@@ -284,7 +388,7 @@ class StorefrontController extends Controller
             'voucher_code.max' => 'Mã giảm giá không được vượt quá 50 ký tự.',
         ]);
 
-        $cart = $this->normalizeCart(Session::get('storefront_cart', []));
+        $cart = $cartService->getCart();
 
         if ($cart === []) {
             if ($request->expectsJson()) {
@@ -337,11 +441,12 @@ class StorefrontController extends Controller
      */
     public function removeVoucher(
         Request $request,
+        CartService $cartService,
         CheckoutService $checkout
     ): JsonResponse|RedirectResponse {
         Session::forget('checkout_voucher_code');
 
-        $cart = $this->normalizeCart(Session::get('storefront_cart', []));
+        $cart = $cartService->getCart();
 
         if ($cart === []) {
             if ($request->expectsJson()) {
@@ -381,6 +486,7 @@ class StorefrontController extends Controller
      */
     public function placeOrder(
         Request $request,
+        CartService $cartService,
         CheckoutService $checkout
     ): RedirectResponse {
         $customer = $request->validate([
@@ -436,7 +542,7 @@ class StorefrontController extends Controller
             ]);
         }
 
-        $cart = $this->normalizeCart(Session::get('storefront_cart', []));
+        $cart = $cartService->getCart();
 
         if ($cart === []) {
             return redirect()
@@ -490,10 +596,8 @@ class StorefrontController extends Controller
             $confirmation['payment_status_label'] = 'Chưa thanh toán';
         }
 
-        Session::forget([
-            'storefront_cart',
-            'checkout_voucher_code',
-        ]);
+        $cartService->clear();
+        Session::forget('checkout_voucher_code');
 
         Session::put(
             'last_order_confirmation',
@@ -527,28 +631,6 @@ class StorefrontController extends Controller
         return view('storefront.checkout-success', [
             'confirmation' => $confirmation,
         ]);
-    }
-
-    /** Normalize and merge cart rows while keeping each selected variant separate. */
-    private function normalizeCart(array $cart): array
-    {
-        $normalized = [];
-        foreach ($cart as $item) {
-            $productId = filter_var($item['product_id'] ?? null, FILTER_VALIDATE_INT);
-            $quantity = filter_var($item['quantity'] ?? null, FILTER_VALIDATE_INT);
-            $variantId = filter_var($item['variant_id'] ?? null, FILTER_VALIDATE_INT);
-            if ($productId === false || $quantity === false || $productId < 1 || $quantity < 1) {
-                continue;
-            }
-            $variantId = ($variantId !== false && $variantId > 0) ? (int) $variantId : null;
-            $key = $variantId ? 'variant-'.$variantId : 'product-'.$productId;
-            $normalized[$key] = [
-                'product_id' => (int) $productId,
-                'variant_id' => $variantId,
-                'quantity' => (int) (($normalized[$key]['quantity'] ?? 0) + $quantity),
-            ];
-        }
-        return $normalized;
     }
 
 }

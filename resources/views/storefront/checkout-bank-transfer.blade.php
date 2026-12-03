@@ -88,7 +88,7 @@
 
             <div class="bank-actions">
                 <a href="{{ route('shop.products.index') }}" class="bank-action-link bank-action-primary">Tiếp tục mua sắm</a>
-                <a href="{{ route('shop.cart') }}" class="bank-action-link bank-action-secondary">Về cửa hàng</a>
+                <a href="{{ route('shop.products.index') }}" class="bank-action-link bank-action-secondary">Về cửa hàng</a>
             </div>
         </section>
     </div>

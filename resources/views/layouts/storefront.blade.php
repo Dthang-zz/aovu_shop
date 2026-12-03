@@ -21,8 +21,9 @@
         .shop-nav-links a:hover { color:#b77c38; }
         .shop-actions { display:flex; align-items:center; gap:16px; margin-left:auto; }
         .shop-actions a { color:#26333e; text-decoration:none; font-size:13px; }
-        .shop-icon { width:38px;height:38px;border:1px solid #e6e8ea;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;transition:.2s; }
+        .shop-icon { width:38px;height:38px;border:1px solid #e6e8ea;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;transition:.2s;position:relative; }
         .shop-icon:hover { background:var(--aovu-ink);color:white; }
+        .cart-badge { position:absolute;top:-5px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#d62828;color:#fff;font-size:10px;font-weight:700;line-height:18px;text-align:center; }
         .shop-main { max-width:1320px; padding-top:28px; padding-bottom:50px; }
         .storefront-card { border:0;border-radius:0;box-shadow:none;overflow:hidden;background:#fff;transition:transform .25s,box-shadow .25s; }
         .storefront-image { height:320px; width:100%; object-fit:cover; background:#eee; transition:transform .45s; }
@@ -69,7 +70,11 @@
                 <a href="{{ route('news.index') }}">Tin tức</a>
             </nav>
             <div class="shop-actions">
-                <a class="shop-icon" href="{{ route('shop.cart') }}" title="Giỏ hàng"><i class="fas fa-shopping-bag"></i></a>
+                @php $headerCartCount = (int) ($cartCount ?? 0); @endphp
+                <a class="shop-icon" href="{{ route('shop.cart') }}" title="Giỏ hàng">
+                    <i class="fas fa-shopping-bag"></i>
+                    <span id="header-cart-count" class="cart-badge {{ $headerCartCount > 0 ? '' : 'd-none' }}">{{ $headerCartCount }}</span>
+                </a>
                 @auth
                     <a class="auth-link" href="{{ route('account.profile') }}">{{ auth()->user()->ho_ten }}</a>
                     <form method="POST" action="{{ route('logout') }}" class="d-inline">@csrf<button type="submit" class="btn btn-sm btn-outline-dark">Đăng xuất</button></form>

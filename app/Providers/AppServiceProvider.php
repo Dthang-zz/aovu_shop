@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Models\Product;
 use App\Models\ReturnRequest;
+use App\Services\CartService;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -40,6 +41,12 @@ class AppServiceProvider extends ServiceProvider
                 'pendingOrderCount' => $pendingOrderCount,
                 'pendingReturnCount' => $pendingReturnCount,
                 'notificationCount' => $pendingOrderCount + $pendingReturnCount,
+            ]);
+        });
+
+        View::composer('layouts.storefront', function ($view): void {
+            $view->with([
+                'cartCount' => app(CartService::class)->count(),
             ]);
         });
     }
