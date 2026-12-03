@@ -2,9 +2,15 @@
 
 @section('title', $formTitle)
 @section('page-heading', $formTitle)
+<<<<<<< HEAD
 @section('page-subheading', 'Cập nhật thông tin cá nhân, hồ sơ số đo thời trang và phân quyền tài khoản.')
 @section('breadcrumb')
     <a href="{{ route('admin.users.index') }}">Người dùng</a>
+=======
+@section('page-subheading', 'Nhập thông tin tài khoản khách hàng.')
+@section('breadcrumb')
+    <a href="{{ route('admin.users.index') }}">Khách hàng</a>
+>>>>>>> main
 @endsection
 
 @section('content')
@@ -16,15 +22,26 @@
                 @method('PUT')
             @endif
 
+<<<<<<< HEAD
             {{-- 1. THÔNG TIN CƠ BẢN --}}
             <div class="card mb-3">
                 <div class="card-header bg-white py-3">
                     <h3 class="card-title font-weight-bold text-dark"><i class="fas fa-id-card text-primary mr-2"></i>1. Thông tin tài khoản</h3>
+=======
+            {{-- Thông tin cơ bản --}}
+            <div class="card">
+                <div class="card-header">
+                    <h3 class="card-title"><i class="fas fa-user text-primary mr-2"></i>Thông tin cơ bản</h3>
+>>>>>>> main
                 </div>
                 <div class="card-body">
                     @if ($errors->any())
                         <div class="alert alert-danger" role="alert">
+<<<<<<< HEAD
                             <div class="font-weight-bold mb-1"><i class="fas fa-exclamation-triangle mr-1"></i>Vui lòng kiểm tra lại thông tin:</div>
+=======
+                            <div class="font-weight-bold mb-1">Vui lòng kiểm tra lại thông tin:</div>
+>>>>>>> main
                             <ul class="mb-0 pl-3">
                                 @foreach ($errors->all() as $error)
                                     <li>{{ $error }}</li>
@@ -36,35 +53,61 @@
                     <div class="row">
                         <div class="col-md-6">
                             <div class="form-group">
+<<<<<<< HEAD
                                 <label for="ho_ten">Họ và tên <span class="text-danger">*</span></label>
                                 <input id="ho_ten" type="text" name="ho_ten" value="{{ old('ho_ten', $user->ho_ten) }}"
                                     class="form-control @error('ho_ten') is-invalid @enderror"
                                     maxlength="50" required autofocus placeholder="Ví dụ: Nguyễn Minh Anh">
+=======
+                                <label for="ho_ten">Họ tên <span class="text-danger">*</span></label>
+                                <input id="ho_ten" type="text" name="ho_ten" value="{{ old('ho_ten', $user->ho_ten) }}"
+                                    class="form-control @error('ho_ten') is-invalid @enderror"
+                                    maxlength="50" required autofocus placeholder="Ví dụ: Nguyễn Văn A">
+>>>>>>> main
                                 @error('ho_ten')<div class="invalid-feedback">{{ $message }}</div>@enderror
                             </div>
                         </div>
                         <div class="col-md-6">
                             <div class="form-group">
+<<<<<<< HEAD
                                 <label for="email">Địa chỉ Email <span class="text-danger">*</span></label>
                                 <input id="email" type="email" name="email" value="{{ old('email', $user->email) }}"
                                     class="form-control @error('email') is-invalid @enderror"
                                     maxlength="255" required placeholder="customer@email.com">
+=======
+                                <label for="email">Email <span class="text-danger">*</span></label>
+                                <input id="email" type="email" name="email" value="{{ old('email', $user->email) }}"
+                                    class="form-control @error('email') is-invalid @enderror"
+                                    maxlength="255" required placeholder="example@email.com">
+>>>>>>> main
                                 @error('email')<div class="invalid-feedback">{{ $message }}</div>@enderror
                             </div>
                         </div>
                     </div>
 
                     <div class="row">
+<<<<<<< HEAD
                         <div class="col-md-4">
+=======
+                        <div class="col-md-6">
+>>>>>>> main
                             <div class="form-group">
                                 <label for="so_dien_thoai">Số điện thoại</label>
                                 <input id="so_dien_thoai" type="text" name="so_dien_thoai" value="{{ old('so_dien_thoai', $user->so_dien_thoai) }}"
                                     class="form-control @error('so_dien_thoai') is-invalid @enderror"
+<<<<<<< HEAD
                                     maxlength="15" placeholder="0901 234 567">
                                 @error('so_dien_thoai')<div class="invalid-feedback">{{ $message }}</div>@enderror
                             </div>
                         </div>
                         <div class="col-md-4">
+=======
+                                    maxlength="15" placeholder="0912 345 678">
+                                @error('so_dien_thoai')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+>>>>>>> main
                             <div class="form-group">
                                 <label for="ngay_sinh">Ngày sinh</label>
                                 <input id="ngay_sinh" type="date" name="ngay_sinh" value="{{ old('ngay_sinh', $user->ngay_sinh?->format('Y-m-d')) }}"
@@ -73,7 +116,14 @@
                                 @error('ngay_sinh')<div class="invalid-feedback">{{ $message }}</div>@enderror
                             </div>
                         </div>
+<<<<<<< HEAD
                         <div class="col-md-4">
+=======
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6">
+>>>>>>> main
                             <div class="form-group">
                                 <label for="gioi_tinh">Giới tính</label>
                                 <select id="gioi_tinh" name="gioi_tinh" class="form-control @error('gioi_tinh') is-invalid @enderror">
@@ -85,6 +135,7 @@
                                 @error('gioi_tinh')<div class="invalid-feedback">{{ $message }}</div>@enderror
                             </div>
                         </div>
+<<<<<<< HEAD
                     </div>
                 </div>
             </div>
@@ -206,11 +257,29 @@
                                 placeholder="https://example.com/avatar.jpg">
                             @error('anh_dai_dien')<div class="invalid-feedback">{{ $message }}</div>@enderror
                             <small class="form-text text-muted">Tệp tải lên sẽ được ưu tiên hơn nếu cung cấp cả hai.</small>
+=======
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="anh_dai_dien">Tải ảnh đại diện lên</label>
+                                <input id="anh_dai_dien" type="file" name="anh_dai_dien" accept="image/jpeg,image/png,image/webp"
+                                    class="form-control-file @error('anh_dai_dien') is-invalid @enderror">
+                                <small class="form-text text-muted">JPG, PNG hoặc WebP, tối đa 2 MB. Để trống nếu không muốn thay ảnh.</small>
+                                @error('anh_dai_dien')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                <div class="mt-2">
+                                    @if ($user->avatarUrl())
+                                        <img id="avatarPreview" src="{{ $user->avatarUrl() }}" alt="Ảnh đại diện hiện tại" class="img-circle" style="width:72px;height:72px;object-fit:cover;">
+                                    @else
+                                        <img id="avatarPreview" src="" alt="Ảnh xem trước" class="img-circle d-none" style="width:72px;height:72px;object-fit:cover;">
+                                    @endif
+                                </div>
+                            </div>
+>>>>>>> main
                         </div>
                     </div>
                 </div>
             </div>
 
+<<<<<<< HEAD
             {{-- 4. PHÂN QUYỀN & CRM --}}
             <div class="card mb-3">
                 <div class="card-header bg-white py-3">
@@ -275,13 +344,23 @@
             <div class="card mb-4">
                 <div class="card-header bg-white py-3">
                     <h3 class="card-title font-weight-bold text-dark"><i class="fas fa-lock text-warning mr-2"></i>5. Bảo mật mật khẩu</h3>
+=======
+            {{-- Bảo mật --}}
+            <div class="card">
+                <div class="card-header">
+                    <h3 class="card-title"><i class="fas fa-lock text-warning mr-2"></i>Bảo mật</h3>
+>>>>>>> main
                 </div>
                 <div class="card-body">
                     <div class="form-group mb-0">
                         <label for="mat_khau">
                             Mật khẩu
                             @if ($user->exists)
+<<<<<<< HEAD
                                 <small class="text-muted font-weight-normal">(để trống nếu không muốn thay đổi)</small>
+=======
+                                <small class="text-muted font-weight-normal">(để trống nếu không đổi)</small>
+>>>>>>> main
                             @else
                                 <span class="text-danger">*</span>
                             @endif
@@ -290,7 +369,11 @@
                             <input id="mat_khau" type="password" name="mat_khau"
                                 class="form-control @error('mat_khau') is-invalid @enderror"
                                 minlength="6" maxlength="255"
+<<<<<<< HEAD
                                 placeholder="{{ $user->exists ? 'Nhập mật khẩu mới nếu muốn đổi...' : 'Tối thiểu 6 ký tự' }}"
+=======
+                                placeholder="{{ $user->exists ? 'Nhập mật khẩu mới nếu muốn thay đổi...' : 'Tối thiểu 6 ký tự' }}"
+>>>>>>> main
                                 {{ $user->exists ? '' : 'required' }}>
                             <div class="input-group-append">
                                 <button class="btn btn-default" type="button" id="togglePassword" aria-label="Hiện / ẩn mật khẩu">
@@ -301,14 +384,54 @@
                         </div>
                     </div>
                 </div>
+<<<<<<< HEAD
                 <div class="card-footer bg-white d-flex justify-content-between py-3">
                     <a href="{{ route('admin.users.index') }}" class="btn btn-default"><i class="fas fa-arrow-left mr-1"></i>Quay lại danh sách</a>
                     <button type="submit" class="btn btn-primary px-4"><i class="fas fa-save mr-1"></i>{{ $user->exists ? 'Lưu thay đổi' : 'Tạo người dùng' }}</button>
+=======
+            </div>
+
+            {{-- Phân quyền & Trạng thái --}}
+            <div class="card">
+                <div class="card-header">
+                    <h3 class="card-title"><i class="fas fa-shield-alt text-info mr-2"></i>Phân quyền & Trạng thái</h3>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="chuc_vu_id">Chức vụ</label>
+                                <select id="chuc_vu_id" name="chuc_vu_id" class="form-control @error('chuc_vu_id') is-invalid @enderror">
+                                    <option value="">-- Không có chức vụ --</option>
+                                    @foreach ($chucVus as $cv)
+                                        <option value="{{ $cv->id }}" @selected((string) old('chuc_vu_id', $user->chuc_vu_id) === (string) $cv->id)>{{ $cv->ten_chuc_vu }}</option>
+                                    @endforeach
+                                </select>
+                                @error('chuc_vu_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="form-group mb-0">
+                                <label for="trang_thai">Trạng thái <span class="text-danger">*</span></label>
+                                <select id="trang_thai" name="trang_thai" class="form-control @error('trang_thai') is-invalid @enderror" required>
+                                    <option value="1" @selected((string) old('trang_thai', (int) $user->trang_thai) === '1')>Hoạt động</option>
+                                    <option value="0" @selected((string) old('trang_thai', (int) $user->trang_thai) === '0')>Khóa tài khoản</option>
+                                </select>
+                                @error('trang_thai')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="card-footer bg-white d-flex justify-content-between">
+                    <a href="{{ route('admin.users.index') }}" class="btn btn-default"><i class="fas fa-arrow-left mr-1"></i>Quay lại</a>
+                    <button type="submit" class="btn btn-primary"><i class="fas fa-save mr-1"></i>{{ $user->exists ? 'Lưu thay đổi' : 'Tạo khách hàng' }}</button>
+>>>>>>> main
                 </div>
             </div>
         </form>
     </div>
 
+<<<<<<< HEAD
     {{-- CỘT PHẢI: WIDGET THỜI TRANG & THÔNG TIN HỆ THỐNG --}}
     <div class="col-lg-4">
         @if ($user->exists)
@@ -374,13 +497,38 @@
                     <p class="text-muted small mb-0"><i class="fas fa-check text-success mr-1"></i>Mật khẩu mặc định tối thiểu 6 ký tự.</p>
                 </div>
             </div>
+=======
+    <div class="col-lg-4">
+        <div class="card">
+            <div class="card-header"><h3 class="card-title"><i class="far fa-lightbulb text-warning mr-2"></i>Lưu ý</h3></div>
+            <div class="card-body">
+                <p class="text-muted">Email phải là duy nhất trong hệ thống và được dùng để đăng nhập.</p>
+                <p class="text-muted">Mật khẩu tối thiểu 6 ký tự. Khi chỉnh sửa, để trống nếu không muốn thay đổi mật khẩu.</p>
+                <p class="text-muted mb-0">Tài khoản bị khóa sẽ không thể đăng nhập vào hệ thống.</p>
+            </div>
+        </div>
+
+        @if ($user->exists)
+        <div class="card">
+            <div class="card-header"><h3 class="card-title"><i class="fas fa-info-circle text-info mr-2"></i>Thông tin hệ thống</h3></div>
+            <div class="card-body p-0">
+                <table class="table table-sm mb-0">
+                    <tr><td class="text-muted pl-3">ID</td><td class="font-weight-bold">#{{ $user->id }}</td></tr>
+                    <tr><td class="text-muted pl-3">Ngày tạo</td><td>{{ $user->ngay_tao?->format('d/m/Y H:i') ?? '—' }}</td></tr>
+                </table>
+            </div>
+        </div>
+>>>>>>> main
         @endif
     </div>
 </div>
 
 @push('scripts')
 <script>
+<<<<<<< HEAD
 // Toggle mật khẩu
+=======
+>>>>>>> main
 document.getElementById('togglePassword')?.addEventListener('click', function () {
     const input = document.getElementById('mat_khau');
     const icon = document.getElementById('eyeIcon');
@@ -393,6 +541,7 @@ document.getElementById('togglePassword')?.addEventListener('click', function ()
     }
 });
 
+<<<<<<< HEAD
 // Xử lý preview avatar khi chọn file hoặc nhập URL
 const avatarFileInput = document.getElementById('avatar_file');
 const avatarUrlInput = document.getElementById('anh_dai_dien');
@@ -444,6 +593,14 @@ xoaAnhCheckbox?.addEventListener('change', function () {
         avatarFileInput.value = '';
         avatarFileLabel.textContent = 'Chọn tệp ảnh...';
         avatarUrlInput.value = '';
+=======
+document.getElementById('anh_dai_dien')?.addEventListener('change', function (event) {
+    const file = event.target.files[0];
+    const preview = document.getElementById('avatarPreview');
+    if (file && preview) {
+        preview.src = URL.createObjectURL(file);
+        preview.classList.remove('d-none');
+>>>>>>> main
     }
 });
 </script>
