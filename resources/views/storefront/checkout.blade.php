@@ -11,8 +11,19 @@
         $voucherDiscount = (int) ($quote['voucher_discount'] ?? 0);
         $totalDiscount = (int) ($quote['total_discount'] ?? 0);
         $shippingFee = (int) ($quote['shipping_fee'] ?? 0);
+        $shippingSource = (string) ($quote['shipping_source'] ?? 'fallback_no_address');
+        $shippingProvider = (string) ($quote['shipping_provider'] ?? 'Biểu phí tiêu chuẩn');
+        $shippingNote = (string) ($quote['shipping_note'] ?? '');
         $freeShippingThreshold = (int) ($quote['free_shipping_threshold'] ?? \App\Services\CheckoutService::FREE_SHIPPING_THRESHOLD);
         $total = (int) ($quote['total'] ?? 0);
+
+        $selectedProvinceId = old('to_province_id', $shippingDestination['to_province_id'] ?? '');
+        $selectedDistrictId = old('to_district_id', $shippingDestination['to_district_id'] ?? '');
+        $selectedWardCode = old('to_ward_code', $shippingDestination['to_ward_code'] ?? '');
+        $ghnProvinces = $ghnProvinces ?? [];
+        $ghnDistricts = $ghnDistricts ?? [];
+        $ghnWards = $ghnWards ?? [];
+        $ghnConfigured = (bool) ($ghnConfigured ?? false);
 
         $formatMoney = fn($amount) => number_format((int) $amount, 0, ',', '.') . '₫';
 
@@ -88,6 +99,18 @@
 
         .checkout-field {
             margin-bottom: 17px;
+        }
+
+        .checkout-location-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 10px;
+        }
+
+        @media(max-width: 640px) {
+            .checkout-location-grid {
+                grid-template-columns: 1fr;
+            }
         }
 
         .checkout-error {
@@ -456,6 +479,60 @@
                         </div>
 
                         <div class="checkout-field">
+                            <label class="checkout-label">
+                                Khu vực giao hàng (Giao Hàng Nhanh)
+                            </label>
+                            <div class="checkout-location-grid">
+                                <div>
+                                    <select class="checkout-input" id="to_province_id" name="to_province_id" aria-label="Tỉnh/Thành phố">
+                                        <option value="">Chọn Tỉnh/Thành</option>
+                                        @foreach ($ghnProvinces as $province)
+                                            <option value="{{ $province['id'] }}" @selected((string) $selectedProvinceId === (string) $province['id'])>
+                                                {{ $province['name'] }}
+                                            </option>
+                                        @endforeach
+                                        @if ($selectedProvinceId !== '' && $selectedProvinceId !== null && ! collect($ghnProvinces)->contains('id', (int) $selectedProvinceId))
+                                            <option value="{{ $selectedProvinceId }}" selected>Tỉnh/Thành #{{ $selectedProvinceId }}</option>
+                                        @endif
+                                    </select>
+                                </div>
+                                <div>
+                                    <select class="checkout-input" id="to_district_id" name="to_district_id" aria-label="Quận/Huyện">
+                                        <option value="">Chọn Quận/Huyện</option>
+                                        @foreach ($ghnDistricts as $district)
+                                            <option value="{{ $district['id'] }}" @selected((string) $selectedDistrictId === (string) $district['id'])>
+                                                {{ $district['name'] }}
+                                            </option>
+                                        @endforeach
+                                        @if ($selectedDistrictId !== '' && $selectedDistrictId !== null && ! collect($ghnDistricts)->contains('id', (int) $selectedDistrictId))
+                                            <option value="{{ $selectedDistrictId }}" selected>Quận/Huyện #{{ $selectedDistrictId }}</option>
+                                        @endif
+                                    </select>
+                                </div>
+                                <div>
+                                    <select class="checkout-input" id="to_ward_code" name="to_ward_code" aria-label="Phường/Xã">
+                                        <option value="">Chọn Phường/Xã</option>
+                                        @foreach ($ghnWards as $ward)
+                                            <option value="{{ $ward['code'] }}" @selected((string) $selectedWardCode === (string) $ward['code'])>
+                                                {{ $ward['name'] }}
+                                            </option>
+                                        @endforeach
+                                        @if ($selectedWardCode !== '' && $selectedWardCode !== null && ! collect($ghnWards)->contains('code', (string) $selectedWardCode))
+                                            <option value="{{ $selectedWardCode }}" selected>Phường/Xã #{{ $selectedWardCode }}</option>
+                                        @endif
+                                    </select>
+                                </div>
+                            </div>
+                            <div style="font-size:12px;color:#6b7280;margin-top:6px;">
+                                @if ($ghnConfigured)
+                                    Chọn đầy đủ Tỉnh/Quận/Phường để tính phí giao hàng thực tế qua GHN.
+                                @else
+                                    Hiện đang áp dụng biểu phí tiêu chuẩn (chưa kích hoạt kết nối GHN trực tiếp).
+                                @endif
+                            </div>
+                        </div>
+
+                        <div class="checkout-field">
                             <label class="checkout-label" for="dia_chi_nguoi_nhan">
                                 Địa chỉ nhận hàng *
                             </label>
@@ -628,7 +705,12 @@
                             </div>
 
                             <div class="checkout-summary-row">
-                                <span>Phí vận chuyển</span>
+                                <span>
+                                    Phí vận chuyển
+                                    <small id="checkout-shipping-provider" style="display:block;font-size:11px;color:#888;">
+                                        {{ $shippingProvider }}
+                                    </small>
+                                </span>
                                 <strong id="checkout-shipping-fee"
                                     style="{{ $shippingFee === 0 ? 'color:#16a34a;' : '' }}">
                                     {{ $shippingFee === 0 ? 'Miễn phí' : $formatMoney($shippingFee) }}
@@ -636,7 +718,9 @@
                             </div>
                             <p id="checkout-shipping-note"
                                 style="font-size:12px;color:#6b7280;margin:-6px 0 14px;line-height:1.5;">
-                                @if ($shippingFee === 0)
+                                @if ($shippingNote !== '')
+                                    {{ $shippingNote }}
+                                @elseif ($shippingFee === 0)
                                     Đơn hàng đủ điều kiện miễn phí vận chuyển (từ {{ $formatMoney($freeShippingThreshold) }}).
                                 @else
                                     Miễn phí vận chuyển cho đơn từ {{ $formatMoney($freeShippingThreshold) }} (còn thiếu {{ $formatMoney(max(0, $freeShippingThreshold - $subtotal)) }}).
@@ -717,10 +801,23 @@
             const removeForm = document.getElementById('remove-voucher-form');
             const applyInput = document.getElementById('apply-voucher-code');
             const orderInput = document.getElementById('checkout-voucher-code');
+            const provinceSelect = document.getElementById('to_province_id');
+            const districtSelect = document.getElementById('to_district_id');
+            const wardSelect = document.getElementById('to_ward_code');
+            const previewShippingUrl = @json(route('shop.checkout.shipping-fee'));
+            const ghnLocationsUrl = @json(route('shop.checkout.ghn-locations'));
 
             if (!applyButton || !removeButton || !voucherInput || !applyForm || !removeForm || !applyInput) return;
 
             const messageBox = document.getElementById('checkout-voucher-message');
+
+            function shippingDestinationParams() {
+                return {
+                    to_province_id: provinceSelect ? provinceSelect.value : '',
+                    to_district_id: districtSelect ? districtSelect.value : '',
+                    to_ward_code: wardSelect ? wardSelect.value : ''
+                };
+            }
 
             function formatMoney(amount) {
                 return new Intl.NumberFormat('vi-VN').format(Number(amount || 0)) + '₫';
@@ -742,6 +839,7 @@
                 const voucherCodeRow = document.getElementById('checkout-voucher-code-row');
                 const voucherCodeLabel = document.getElementById('checkout-voucher-code-label');
                 const shippingFeeEl = document.getElementById('checkout-shipping-fee');
+                const shippingProviderEl = document.getElementById('checkout-shipping-provider');
                 const shippingNoteEl = document.getElementById('checkout-shipping-note');
                 const total = document.getElementById('checkout-total');
 
@@ -754,25 +852,115 @@
                 if (voucherCodeRow) voucherCodeRow.style.display = data.voucher_code ? '' : 'none';
                 removeButton.style.display = data.voucher_code ? '' : 'none';
 
+                if (shippingProviderEl && data.shipping_provider) {
+                    shippingProviderEl.textContent = data.shipping_provider;
+                }
+
                 if (shippingFeeEl && typeof data.shipping_fee !== 'undefined') {
                     const fee = Number(data.shipping_fee || 0);
                     shippingFeeEl.textContent = fee === 0 ? 'Miễn phí' : formatMoney(fee);
                     shippingFeeEl.style.color = fee === 0 ? '#16a34a' : '#222';
                 }
 
-                if (shippingNoteEl && typeof data.shipping_fee !== 'undefined' && typeof data.free_shipping_threshold !== 'undefined') {
-                    const fee = Number(data.shipping_fee || 0);
-                    const threshold = Number(data.free_shipping_threshold || 0);
-                    const subtotal = Number(data.subtotal || 0);
-                    if (fee === 0) {
-                        shippingNoteEl.textContent = 'Đơn hàng đủ điều kiện miễn phí vận chuyển (từ ' + formatMoney(threshold) + ').';
-                    } else {
-                        const remaining = Math.max(0, threshold - subtotal);
-                        shippingNoteEl.textContent = 'Miễn phí vận chuyển cho đơn từ ' + formatMoney(threshold) + ' (còn thiếu ' + formatMoney(remaining) + ').';
+                if (shippingNoteEl) {
+                    if (data.shipping_note) {
+                        shippingNoteEl.textContent = data.shipping_note;
+                    } else if (typeof data.shipping_fee !== 'undefined' && typeof data.free_shipping_threshold !== 'undefined') {
+                        const fee = Number(data.shipping_fee || 0);
+                        const threshold = Number(data.free_shipping_threshold || 0);
+                        const subtotal = Number(data.subtotal || 0);
+                        if (fee === 0) {
+                            shippingNoteEl.textContent = 'Đơn hàng đủ điều kiện miễn phí vận chuyển (từ ' + formatMoney(threshold) + ').';
+                        } else {
+                            const remaining = Math.max(0, threshold - subtotal);
+                            shippingNoteEl.textContent = 'Miễn phí vận chuyển cho đơn từ ' + formatMoney(threshold) + ' (còn thiếu ' + formatMoney(remaining) + ').';
+                        }
                     }
                 }
 
                 if (total) total.textContent = formatMoney(data.total);
+            }
+
+            async function previewShippingFee() {
+                const token = applyForm.querySelector('input[name="_token"]')?.value
+                    || document.querySelector('meta[name="csrf-token"]')?.getAttribute('content')
+                    || '';
+                const params = new URLSearchParams({
+                    ...shippingDestinationParams(),
+                    voucher_code: orderInput ? orderInput.value : ''
+                });
+
+                try {
+                    const response = await fetch(previewShippingUrl, {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: {
+                            'Accept': 'application/json',
+                            'X-Requested-With': 'XMLHttpRequest',
+                            'X-CSRF-TOKEN': token
+                        },
+                        body: params
+                    });
+                    const data = await response.json();
+                    if (response.ok && data.success) {
+                        updateSummary(data);
+                    }
+                } catch (error) {
+                    // Giữ nguyên hiển thị hiện tại nếu mạng gián đoạn.
+                }
+            }
+
+            function resetSelect(select, placeholder) {
+                if (!select) return;
+                select.innerHTML = '';
+                const option = document.createElement('option');
+                option.value = '';
+                option.textContent = placeholder;
+                select.appendChild(option);
+            }
+
+            async function loadLocations(type, params, targetSelect, placeholder, valueKey, labelKey) {
+                if (!targetSelect) return;
+                resetSelect(targetSelect, placeholder);
+                const query = new URLSearchParams({ type, ...params });
+                try {
+                    const response = await fetch(`${ghnLocationsUrl}?${query.toString()}`, {
+                        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+                    });
+                    const data = await response.json();
+                    if (!response.ok || !data.success || !Array.isArray(data.items)) return;
+                    data.items.forEach(function(item) {
+                        const option = document.createElement('option');
+                        option.value = String(item[valueKey]);
+                        option.textContent = item[labelKey];
+                        targetSelect.appendChild(option);
+                    });
+                } catch (error) {
+                    // Fallback giữ nguyên select trống nếu lỗi kết nối.
+                }
+            }
+
+            if (provinceSelect && districtSelect && wardSelect) {
+                provinceSelect.addEventListener('change', async function() {
+                    resetSelect(wardSelect, 'Chọn Phường/Xã');
+                    if (provinceSelect.value) {
+                        await loadLocations('districts', { province_id: provinceSelect.value }, districtSelect, 'Chọn Quận/Huyện', 'id', 'name');
+                    } else {
+                        resetSelect(districtSelect, 'Chọn Quận/Huyện');
+                    }
+                    previewShippingFee();
+                });
+
+                districtSelect.addEventListener('change', async function() {
+                    if (districtSelect.value) {
+                        await loadLocations('wards', { district_id: districtSelect.value }, wardSelect, 'Chọn Phường/Xã', 'code', 'name');
+                    } else {
+                        resetSelect(wardSelect, 'Chọn Phường/Xã');
+                    }
+                    previewShippingFee();
+                });
+
+                wardSelect.addEventListener('change', previewShippingFee);
             }
 
             async function applyVoucher() {
@@ -797,7 +985,8 @@
                             'X-CSRF-TOKEN': token || ''
                         },
                         body: new URLSearchParams({
-                            voucher_code: code
+                            voucher_code: code,
+                            ...shippingDestinationParams()
                         })
                     });
 
@@ -833,7 +1022,7 @@
                             'X-Requested-With': 'XMLHttpRequest',
                             'X-CSRF-TOKEN': token || ''
                         },
-                        body: new URLSearchParams()
+                        body: new URLSearchParams(shippingDestinationParams())
                     });
 
                     const data = await response.json();

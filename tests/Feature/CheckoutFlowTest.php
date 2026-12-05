@@ -10,7 +10,10 @@ use App\Models\TaiKhoan;
 use App\Services\CheckoutService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
@@ -624,6 +627,237 @@ class CheckoutFlowTest extends TestCase
             ->assertSessionMissing('checkout_voucher_code')
             ->assertSee('id="checkout-voucher-code"', false)
             ->assertDontSee('value="EXHAUSTED" id="checkout-voucher-code"', false);
+    }
+
+    public function test_ghn_shipping_fee_preview_voucher_and_order_use_selected_items_and_ignore_tampered_fee(): void
+    {
+        Config::set('services.ghn.token', 'test-ghn-token');
+        Config::set('services.ghn.shop_id', '123456');
+        Config::set('services.ghn.base_url', 'https://ghn.test/shiip/public-api');
+
+        Http::fake([
+            'https://ghn.test/shiip/public-api/v2/shipping-order/fee' => Http::response([
+                'code' => 200,
+                'message' => 'Success',
+                'data' => ['total' => 22000],
+            ], 200),
+            'https://ghn.test/shiip/public-api/master-data/province' => Http::response([
+                'code' => 200,
+                'data' => [['ProvinceID' => 202, 'ProvinceName' => 'Hồ Chí Minh']],
+            ], 200),
+        ]);
+
+        $account = $this->createCustomerAccount('ghn-order@example.test', 'GHN User', '0968888888');
+        [$productA, $variantA] = $this->createProductWithVariant('GHN-SEL', price: 250000, stock: 5);
+        [$productB, $variantB] = $this->createProductWithVariant('GHN-UNSEL', price: 300000, stock: 5);
+
+        $cart = GioHang::query()->create(['tai_khoan_id' => $account->id]);
+        $cart->chiTiets()->create([
+            'san_pham_id' => $productA->id,
+            'product_variant_id' => $variantA->id,
+            'so_luong' => 1,
+            'is_selected' => true,
+        ]);
+        $cart->chiTiets()->create([
+            'san_pham_id' => $productB->id,
+            'product_variant_id' => $variantB->id,
+            'so_luong' => 1,
+            'is_selected' => false,
+        ]);
+
+        DB::table('vouchers')->insert([
+            'ma_voucher' => 'GHN20K',
+            'loai_giam' => 2,
+            'gia_tri_giam' => 20000,
+            'don_toi_thieu' => 100000,
+            'so_luong' => 10,
+            'da_su_dung' => 0,
+            'ngay_bat_dau' => now()->subDay(),
+            'ngay_ket_thuc' => now()->addDay(),
+            'trang_thai' => true,
+        ]);
+
+        // Preview phí ship GHN theo món được chọn (250k + ship GHN 22k = 272k)
+        $this->actingAs($account)
+            ->postJson(route('shop.checkout.shipping-fee'), [
+                'to_province_id' => 202,
+                'to_district_id' => 1442,
+                'to_ward_code' => '20101',
+            ])
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('subtotal', 250000)
+            ->assertJsonPath('shipping_fee', 22000)
+            ->assertJsonPath('shipping_source', 'ghn')
+            ->assertJsonPath('shipping_is_fallback', false)
+            ->assertJsonPath('total', 272000);
+
+        // Áp voucher giữ nguyên cước GHN (250k - 20k + 22k = 252k)
+        $this->actingAs($account)
+            ->postJson(route('shop.checkout.voucher.apply'), [
+                'voucher_code' => 'GHN20K',
+                'to_province_id' => 202,
+                'to_district_id' => 1442,
+                'to_ward_code' => '20101',
+            ])
+            ->assertOk()
+            ->assertJsonPath('subtotal', 250000)
+            ->assertJsonPath('voucher_discount', 20000)
+            ->assertJsonPath('shipping_fee', 22000)
+            ->assertJsonPath('shipping_source', 'ghn')
+            ->assertJsonPath('total', 252000);
+
+        // Đặt hàng: server tính lại phí GHN 22k (bỏ qua phi_van_chuyen giả mạo), giữ nguyên item chưa chọn
+        $this->actingAs($account)
+            ->post(route('shop.checkout.store'), [
+                'ten_nguoi_nhan' => 'GHN User',
+                'email_nguoi_nhan' => $account->email,
+                'sdt_nguoi_nhan' => '0968888888',
+                'dia_chi_nguoi_nhan' => '10 Nguyễn Huệ, Quận 1, TP.HCM',
+                'to_province_id' => 202,
+                'to_district_id' => 1442,
+                'to_ward_code' => '20101',
+                'voucher_code' => 'GHN20K',
+                'phuong_thuc_thanh_toan_id' => $this->codPaymentMethodId(),
+                'phi_van_chuyen' => 0,
+                'tong_tien' => 1000,
+            ])
+            ->assertRedirect(route('shop.checkout.success'))
+            ->assertSessionMissing('checkout_shipping_address');
+
+        $this->assertDatabaseHas('don_hangs', [
+            'tai_khoan_id' => $account->id,
+            'tien_hang' => 250000,
+            'tien_giam_voucher' => 20000,
+            'phi_van_chuyen' => 22000,
+            'tong_tien' => 252000,
+        ]);
+        $this->assertDatabaseHas('product_variants', ['id' => $variantA->id, 'stock' => 4]);
+        $this->assertDatabaseHas('product_variants', ['id' => $variantB->id, 'stock' => 5]);
+        $this->assertDatabaseMissing('chi_tiet_gio_hangs', [
+            'gio_hang_id' => $cart->id,
+            'product_variant_id' => $variantA->id,
+        ]);
+        $this->assertDatabaseHas('chi_tiet_gio_hangs', [
+            'gio_hang_id' => $cart->id,
+            'product_variant_id' => $variantB->id,
+            'is_selected' => 0,
+        ]);
+
+        Http::assertSent(function ($request): bool {
+            return str_contains($request->url(), '/v2/shipping-order/fee')
+                && $request->hasHeader('Token', 'test-ghn-token')
+                && $request->hasHeader('ShopId', '123456')
+                && (int) $request['to_district_id'] === 1442
+                && (string) $request['to_ward_code'] === '20101';
+        });
+    }
+
+    public function test_ghn_shipping_falls_back_safely_on_api_error_timeout_missing_address_and_free_threshold(): void
+    {
+        Config::set('services.ghn.token', 'test-ghn-token');
+        Config::set('services.ghn.shop_id', '123456');
+        Config::set('services.ghn.base_url', 'https://ghn.test/shiip/public-api');
+
+        $account = $this->createCustomerAccount('ghn-fallback@example.test', 'GHN Fallback', '0969999999');
+        [$product, $variant] = $this->createProductWithVariant('GHN-FB', price: 250000, stock: 10);
+        $this->seedDatabaseCart($account, $product, $variant, 1);
+
+        // 1. Thiếu mã quận/phường -> fallback về 30.000đ không gọi HTTP
+        Http::fake();
+        $this->actingAs($account)
+            ->postJson(route('shop.checkout.shipping-fee'), [])
+            ->assertOk()
+            ->assertJsonPath('shipping_fee', 30000)
+            ->assertJsonPath('shipping_source', 'fallback_no_address')
+            ->assertJsonPath('shipping_is_fallback', true)
+            ->assertJsonPath('total', 280000);
+        Http::assertNothingSent();
+
+        // 2. GHN API timeout (ConnectionException) -> fallback an toàn về 30.000đ và vẫn đặt đơn được
+        Http::fake(function () {
+            throw new ConnectionException('GHN connection timed out');
+        });
+
+        $this->actingAs($account)
+            ->postJson(route('shop.checkout.shipping-fee'), [
+                'to_district_id' => 1442,
+                'to_ward_code' => '20101',
+            ])
+            ->assertOk()
+            ->assertJsonPath('shipping_fee', 30000)
+            ->assertJsonPath('shipping_source', 'fallback_ghn_error')
+            ->assertJsonPath('shipping_is_fallback', true)
+            ->assertJsonPath('total', 280000);
+
+        $this->actingAs($account)
+            ->post(route('shop.checkout.store'), [
+                'ten_nguoi_nhan' => 'GHN Fallback',
+                'email_nguoi_nhan' => $account->email,
+                'sdt_nguoi_nhan' => '0969999999',
+                'dia_chi_nguoi_nhan' => '123 Lê Lợi',
+                'to_district_id' => 1442,
+                'to_ward_code' => '20101',
+                'phuong_thuc_thanh_toan_id' => $this->codPaymentMethodId(),
+            ])
+            ->assertRedirect(route('shop.checkout.success'));
+
+        $this->assertDatabaseHas('don_hangs', [
+            'tai_khoan_id' => $account->id,
+            'phi_van_chuyen' => 30000,
+            'tong_tien' => 280000,
+        ]);
+
+        // 3. Đơn >= 499.000đ -> miễn phí ship ngay cả khi có mã quận/phường, không tốn lượt gọi GHN
+        Http::fake();
+        $this->seedDatabaseCart($account, $product, $variant, 2); // 500.000đ
+        $this->actingAs($account)
+            ->postJson(route('shop.checkout.shipping-fee'), [
+                'to_district_id' => 1442,
+                'to_ward_code' => '20101',
+            ])
+            ->assertOk()
+            ->assertJsonPath('shipping_fee', 0)
+            ->assertJsonPath('shipping_source', 'free_threshold')
+            ->assertJsonPath('shipping_is_fallback', false)
+            ->assertJsonPath('total', 500000);
+        Http::assertNothingSent();
+    }
+
+    public function test_ghn_locations_proxy_endpoint_returns_items_and_handles_failures_cleanly(): void
+    {
+        Config::set('services.ghn.token', 'test-ghn-token');
+        Config::set('services.ghn.shop_id', '123456');
+        Config::set('services.ghn.base_url', 'https://ghn.test/shiip/public-api');
+
+        Http::fake([
+            'https://ghn.test/shiip/public-api/master-data/province' => Http::response([
+                'code' => 200,
+                'data' => [['ProvinceID' => 201, 'ProvinceName' => 'Hà Nội']],
+            ], 200),
+            'https://ghn.test/shiip/public-api/master-data/district*' => Http::response([
+                'code' => 200,
+                'data' => [['DistrictID' => 1485, 'DistrictName' => 'Quận Cầu Giấy']],
+            ], 200),
+            'https://ghn.test/shiip/public-api/master-data/ward*' => Http::response([], 500),
+        ]);
+
+        $this->getJson(route('shop.checkout.ghn-locations', ['type' => 'provinces']))
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('configured', true)
+            ->assertJsonPath('items.0.id', 201)
+            ->assertJsonPath('items.0.name', 'Hà Nội');
+
+        $this->getJson(route('shop.checkout.ghn-locations', ['type' => 'districts', 'province_id' => 201]))
+            ->assertOk()
+            ->assertJsonPath('items.0.id', 1485)
+            ->assertJsonPath('items.0.name', 'Quận Cầu Giấy');
+
+        $this->getJson(route('shop.checkout.ghn-locations', ['type' => 'wards', 'district_id' => 1485]))
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('items', []);
     }
 
     private function codPaymentMethodId(): int

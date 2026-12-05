@@ -6,6 +6,7 @@ use App\Models\Banner;
 use App\Models\Product;
 use App\Services\CartService;
 use App\Services\CheckoutService;
+use App\Services\GhnShippingService;
 use App\Services\PromotionPricingService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -536,7 +537,8 @@ class StorefrontController extends Controller
     public function checkout(
         Request $request,
         CartService $cartService,
-        CheckoutService $checkout
+        CheckoutService $checkout,
+        GhnShippingService $ghnShipping
     ): View|RedirectResponse {
         $cart = $cartService->getCart();
 
@@ -554,6 +556,8 @@ class StorefrontController extends Controller
                 ->with('error', 'Vui lòng chọn ít nhất một sản phẩm để thanh toán.');
         }
 
+        $shippingDestination = $this->resolveCheckoutShippingDestination($request);
+
         // Chỉ lấy voucher tại bước thanh toán
         $queryVoucherCode = $request->query('voucher_code');
         $voucherCode = $queryVoucherCode ?? Session::get('checkout_voucher_code');
@@ -562,14 +566,14 @@ class StorefrontController extends Controller
             ? trim($voucherCode)
             : null;
 
-        // Tính tổng tiền và giảm giá voucher tại checkout theo các sản phẩm đã chọn
+        // Tính tổng tiền, giảm giá voucher và phí ship tại checkout theo các sản phẩm đã chọn
         try {
-            $quote = $checkout->quote($selectedCart, $voucherCode);
+            $quote = $checkout->quote($selectedCart, $voucherCode, false, $shippingDestination);
         } catch (ValidationException $exception) {
             if ($queryVoucherCode === null && Session::has('checkout_voucher_code') && array_key_exists('voucher_code', $exception->errors())) {
                 Session::forget('checkout_voucher_code');
                 $voucherCode = null;
-                $quote = $checkout->quote($selectedCart, null);
+                $quote = $checkout->quote($selectedCart, null, false, $shippingDestination);
             } else {
                 throw $exception;
             }
@@ -592,12 +596,105 @@ class StorefrontController extends Controller
             ->orderBy('id')
             ->get();
 
+        $ghnConfigured = $ghnShipping->isConfigured();
+        $ghnProvinces = $ghnConfigured ? $ghnShipping->getProvinces() : [];
+        $selectedProvinceId = (int) ($shippingDestination['to_province_id'] ?? 0);
+        $selectedDistrictId = (int) ($shippingDestination['to_district_id'] ?? 0);
+        $ghnDistricts = ($ghnConfigured && $selectedProvinceId > 0) ? $ghnShipping->getDistricts($selectedProvinceId) : [];
+        $ghnWards = ($ghnConfigured && $selectedDistrictId > 0) ? $ghnShipping->getWards($selectedDistrictId) : [];
+
         return view('storefront.checkout', [
             'quote' => $quote,
             'customer' => $customer,
             'paymentMethods' => $paymentMethods,
             'voucherCode' => $voucherCode,
             'bankTransfer' => config('aovu_payment.bank_transfer'),
+            'shippingDestination' => $shippingDestination,
+            'ghnConfigured' => $ghnConfigured,
+            'ghnProvinces' => $ghnProvinces,
+            'ghnDistricts' => $ghnDistricts,
+            'ghnWards' => $ghnWards,
+        ]);
+    }
+
+    /**
+     * API AJAX tính trước phí vận chuyển (GHN hoặc biểu phí fallback) khi khách đổi khu vực nhận hàng.
+     */
+    public function previewShippingFee(
+        Request $request,
+        CartService $cartService,
+        CheckoutService $checkout
+    ): JsonResponse {
+        $data = $request->validate([
+            'to_province_id' => ['nullable', 'integer', 'min:1'],
+            'to_district_id' => ['nullable', 'integer', 'min:1'],
+            'to_ward_code' => ['nullable', 'string', 'max:30'],
+            'voucher_code' => ['nullable', 'string', 'max:50'],
+        ]);
+
+        $shippingDestination = [
+            'to_province_id' => isset($data['to_province_id']) ? (int) $data['to_province_id'] : null,
+            'to_district_id' => isset($data['to_district_id']) ? (int) $data['to_district_id'] : null,
+            'to_ward_code' => isset($data['to_ward_code']) ? trim((string) $data['to_ward_code']) : null,
+        ];
+        Session::put('checkout_shipping_address', $shippingDestination);
+
+        $cart = $cartService->getCart();
+        if ($cart === []) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Giỏ hàng đang trống.',
+            ], 422);
+        }
+
+        $selectedCart = $cartService->getSelectedCart($cart);
+        if ($selectedCart === []) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Vui lòng chọn ít nhất một sản phẩm để thanh toán.',
+            ], 422);
+        }
+
+        $voucherCode = $data['voucher_code'] ?? Session::get('checkout_voucher_code');
+        $voucherCode = is_string($voucherCode) && trim($voucherCode) !== '' ? trim($voucherCode) : null;
+
+        try {
+            $quote = $checkout->quote($selectedCart, $voucherCode, false, $shippingDestination);
+        } catch (ValidationException $exception) {
+            if (array_key_exists('voucher_code', $exception->errors())) {
+                $quote = $checkout->quote($selectedCart, null, false, $shippingDestination);
+            } else {
+                throw $exception;
+            }
+        }
+
+        return response()->json($this->formatCheckoutSummaryPayload(
+            $quote,
+            (string) ($quote['shipping_note'] ?? 'Đã cập nhật phí vận chuyển.')
+        ));
+    }
+
+    /**
+     * Proxy nhẹ lấy Tỉnh/Quận/Phường từ GHN Master Data để không lộ token ở trình duyệt.
+     */
+    public function ghnLocations(Request $request, GhnShippingService $ghnShipping): JsonResponse
+    {
+        $data = $request->validate([
+            'type' => ['required', 'string', 'in:provinces,districts,wards'],
+            'province_id' => ['nullable', 'integer', 'min:1'],
+            'district_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $items = match ($data['type']) {
+            'provinces' => $ghnShipping->getProvinces(),
+            'districts' => isset($data['province_id']) ? $ghnShipping->getDistricts((int) $data['province_id']) : [],
+            'wards' => isset($data['district_id']) ? $ghnShipping->getWards((int) $data['district_id']) : [],
+        };
+
+        return response()->json([
+            'success' => true,
+            'configured' => $ghnShipping->isConfigured(),
+            'items' => $items,
         ]);
     }
 
@@ -684,10 +781,11 @@ class StorefrontController extends Controller
         }
 
         $voucherCode = Str::upper(trim($data['voucher_code']));
+        $shippingDestination = $this->resolveCheckoutShippingDestination($request, true);
 
         // quote() kiểm tra trạng thái, thời hạn, lượt dùng, đơn tối thiểu
         // và tính lại tổng tiền trước khi lưu mã vào session.
-        $quote = $checkout->quote($selectedCart, $voucherCode);
+        $quote = $checkout->quote($selectedCart, $voucherCode, false, $shippingDestination);
 
         if (empty($quote['voucher_code'])) {
             throw ValidationException::withMessages([
@@ -700,18 +798,10 @@ class StorefrontController extends Controller
         // AJAX: chỉ trả dữ liệu giảm giá để checkout cập nhật tại chỗ,
         // không redirect và không làm mất thông tin người nhận đang nhập.
         if ($request->expectsJson()) {
-            return response()->json([
-                'success' => true,
-                'message' => 'Áp dụng mã giảm giá thành công.',
-                'voucher_code' => $quote['voucher_code'],
-                'gross_total' => (int) $quote['gross_total'],
-                'promotion_discount' => (int) $quote['promotion_discount'],
-                'subtotal' => (int) $quote['subtotal'],
-                'voucher_discount' => (int) $quote['voucher_discount'],
-                'shipping_fee' => (int) $quote['shipping_fee'],
-                'free_shipping_threshold' => (int) $quote['free_shipping_threshold'],
-                'total' => (int) $quote['total'],
-            ]);
+            return response()->json($this->formatCheckoutSummaryPayload(
+                $quote,
+                'Áp dụng mã giảm giá thành công.'
+            ));
         }
 
         return redirect()
@@ -759,22 +849,16 @@ class StorefrontController extends Controller
                 ->with('error', 'Vui lòng chọn ít nhất một sản phẩm để thanh toán.');
         }
 
+        $shippingDestination = $this->resolveCheckoutShippingDestination($request, true);
+
         // Tính lại tổng tiền không có voucher, vẫn giữ các khuyến mãi sản phẩm.
-        $quote = $checkout->quote($selectedCart, null);
+        $quote = $checkout->quote($selectedCart, null, false, $shippingDestination);
 
         if ($request->expectsJson()) {
-            return response()->json([
-                'success' => true,
-                'message' => 'Đã gỡ mã giảm giá.',
-                'voucher_code' => null,
-                'gross_total' => (int) $quote['gross_total'],
-                'promotion_discount' => (int) $quote['promotion_discount'],
-                'subtotal' => (int) $quote['subtotal'],
-                'voucher_discount' => (int) $quote['voucher_discount'],
-                'shipping_fee' => (int) $quote['shipping_fee'],
-                'free_shipping_threshold' => (int) $quote['free_shipping_threshold'],
-                'total' => (int) $quote['total'],
-            ]);
+            return response()->json($this->formatCheckoutSummaryPayload(
+                $quote,
+                'Đã gỡ mã giảm giá.'
+            ));
         }
 
         return redirect()
@@ -820,6 +904,21 @@ class StorefrontController extends Controller
                 'nullable',
                 'string',
                 'max:50',
+            ],
+            'to_province_id' => [
+                'nullable',
+                'integer',
+                'min:1',
+            ],
+            'to_district_id' => [
+                'nullable',
+                'integer',
+                'min:1',
+            ],
+            'to_ward_code' => [
+                'nullable',
+                'string',
+                'max:30',
             ],
             'phuong_thuc_thanh_toan_id' => [
                 'required',
@@ -907,6 +1006,7 @@ class StorefrontController extends Controller
         }
 
         Session::forget('checkout_voucher_code');
+        Session::forget('checkout_shipping_address');
 
         Session::put(
             'last_order_confirmation',
@@ -942,4 +1042,78 @@ class StorefrontController extends Controller
         ]);
     }
 
+    /**
+     * Đọc thông tin Quận/Huyện & Phường/Xã giao hàng từ request, old() hoặc session checkout.
+     *
+     * @return array{to_province_id: ?int, to_district_id: ?int, to_ward_code: ?string}
+     */
+    private function resolveCheckoutShippingDestination(Request $request, bool $persistFromRequest = false): array
+    {
+        $sessionAddress = Session::get('checkout_shipping_address', []);
+        $sessionAddress = is_array($sessionAddress) ? $sessionAddress : [];
+
+        if ($request->hasAny(['to_province_id', 'to_district_id', 'to_ward_code'])) {
+            $provinceId = filter_var($request->input('to_province_id'), FILTER_VALIDATE_INT);
+            $districtId = filter_var($request->input('to_district_id'), FILTER_VALIDATE_INT);
+            $wardCode = trim((string) $request->input('to_ward_code', ''));
+
+            $resolved = [
+                'to_province_id' => ($provinceId !== false && $provinceId > 0) ? (int) $provinceId : null,
+                'to_district_id' => ($districtId !== false && $districtId > 0) ? (int) $districtId : null,
+                'to_ward_code' => $wardCode !== '' ? $wardCode : null,
+            ];
+
+            if ($persistFromRequest) {
+                Session::put('checkout_shipping_address', $resolved);
+            }
+
+            return $resolved;
+        }
+
+        $oldProvinceId = filter_var($request->old('to_province_id'), FILTER_VALIDATE_INT);
+        $oldDistrictId = filter_var($request->old('to_district_id'), FILTER_VALIDATE_INT);
+        $oldWardCode = trim((string) $request->old('to_ward_code', ''));
+
+        if ($oldProvinceId !== false || $oldDistrictId !== false || $oldWardCode !== '') {
+            return [
+                'to_province_id' => ($oldProvinceId !== false && $oldProvinceId > 0) ? (int) $oldProvinceId : null,
+                'to_district_id' => ($oldDistrictId !== false && $oldDistrictId > 0) ? (int) $oldDistrictId : null,
+                'to_ward_code' => $oldWardCode !== '' ? $oldWardCode : null,
+            ];
+        }
+
+        $sessionProvince = filter_var($sessionAddress['to_province_id'] ?? null, FILTER_VALIDATE_INT);
+        $sessionDistrict = filter_var($sessionAddress['to_district_id'] ?? null, FILTER_VALIDATE_INT);
+        $sessionWard = trim((string) ($sessionAddress['to_ward_code'] ?? ''));
+
+        return [
+            'to_province_id' => ($sessionProvince !== false && $sessionProvince > 0) ? (int) $sessionProvince : null,
+            'to_district_id' => ($sessionDistrict !== false && $sessionDistrict > 0) ? (int) $sessionDistrict : null,
+            'to_ward_code' => $sessionWard !== '' ? $sessionWard : null,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $quote
+     * @return array<string, mixed>
+     */
+    private function formatCheckoutSummaryPayload(array $quote, string $message): array
+    {
+        return [
+            'success' => true,
+            'message' => $message,
+            'voucher_code' => $quote['voucher_code'] ?? null,
+            'gross_total' => (int) ($quote['gross_total'] ?? 0),
+            'promotion_discount' => (int) ($quote['promotion_discount'] ?? 0),
+            'subtotal' => (int) ($quote['subtotal'] ?? 0),
+            'voucher_discount' => (int) ($quote['voucher_discount'] ?? 0),
+            'shipping_fee' => (int) ($quote['shipping_fee'] ?? 0),
+            'shipping_source' => (string) ($quote['shipping_source'] ?? 'fallback_no_address'),
+            'shipping_is_fallback' => (bool) ($quote['shipping_is_fallback'] ?? false),
+            'shipping_provider' => (string) ($quote['shipping_provider'] ?? 'Biểu phí tiêu chuẩn'),
+            'shipping_note' => (string) ($quote['shipping_note'] ?? ''),
+            'free_shipping_threshold' => (int) ($quote['free_shipping_threshold'] ?? CheckoutService::FREE_SHIPPING_THRESHOLD),
+            'total' => (int) ($quote['total'] ?? 0),
+        ];
+    }
 }

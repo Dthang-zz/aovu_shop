@@ -23,14 +23,23 @@ class CheckoutService
 
     public function __construct(
         private PromotionPricingService $promotionPricing,
-        private ?CartService $cartService = null
+        private ?CartService $cartService = null,
+        private ?GhnShippingService $ghnShipping = null
     ) {}
 
     /**
-     * Tính giá giỏ hàng, khuyến mãi và voucher.
+     * Tính giá giỏ hàng, khuyến mãi, voucher và phí vận chuyển (GHN hoặc fallback tiêu chuẩn).
+     *
+     * @param  array{to_district_id?: int|string|null, to_ward_code?: string|null}  $shippingDestination
+     * @param  array{subtotal: int, quantity: int, shipping: array<string, mixed>}|null  $precomputedShipping
      */
-    public function quote(array $cart, ?string $voucherCode = null, bool $lockRows = false): array
-    {
+    public function quote(
+        array $cart,
+        ?string $voucherCode = null,
+        bool $lockRows = false,
+        array $shippingDestination = [],
+        ?array $precomputedShipping = null
+    ): array {
         if ($cart === []) {
             throw ValidationException::withMessages(['cart' => 'Giỏ hàng đang trống.']);
         }
@@ -144,9 +153,25 @@ class CheckoutService
         }
 
         $subtotal = $grossTotal - $promotionDiscount;
+        $totalQuantity = array_sum(array_map(
+            static fn (array $line): int => (int) ($line['quantity'] ?? 0),
+            $lines
+        ));
         $voucher = $this->findValidVoucher($voucherCode, $subtotal, $lockRows);
         $voucherDiscount = $this->voucherDiscount($voucher, $subtotal);
-        $shippingFee = $this->calculateShippingFee($subtotal);
+
+        if (
+            $precomputedShipping !== null
+            && $subtotal < self::FREE_SHIPPING_THRESHOLD
+            && (int) ($precomputedShipping['subtotal'] ?? -1) === $subtotal
+            && (int) ($precomputedShipping['quantity'] ?? -1) === $totalQuantity
+        ) {
+            $shippingInfo = $precomputedShipping['shipping'];
+        } else {
+            $shippingInfo = $this->ghnShipping()->calculateShipping($subtotal, $totalQuantity, $shippingDestination);
+        }
+
+        $shippingFee = (int) ($shippingInfo['fee'] ?? 0);
         $total = max(0, $subtotal - $voucherDiscount) + $shippingFee;
 
         return [
@@ -157,6 +182,10 @@ class CheckoutService
             'voucher_discount' => $voucherDiscount,
             'total_discount' => $promotionDiscount + $voucherDiscount,
             'shipping_fee' => $shippingFee,
+            'shipping_source' => (string) ($shippingInfo['source'] ?? 'fallback_no_address'),
+            'shipping_is_fallback' => (bool) ($shippingInfo['is_fallback'] ?? false),
+            'shipping_provider' => (string) ($shippingInfo['provider'] ?? 'Biểu phí tiêu chuẩn'),
+            'shipping_note' => (string) ($shippingInfo['note'] ?? ''),
             'free_shipping_threshold' => self::FREE_SHIPPING_THRESHOLD,
             'total' => $total,
             'voucher' => $voucher,
@@ -166,16 +195,12 @@ class CheckoutService
 
     /**
      * Tính phí vận chuyển dựa trên giá trị đơn hàng sau khuyến mãi sản phẩm.
+     *
+     * @param  array{to_district_id?: int|string|null, to_ward_code?: string|null}  $destination
      */
-    public function calculateShippingFee(int $subtotal): int
+    public function calculateShippingFee(int $subtotal, int $totalQuantity = 1, array $destination = []): int
     {
-        if ($subtotal <= 0) {
-            return 0;
-        }
-
-        return $subtotal >= self::FREE_SHIPPING_THRESHOLD
-            ? 0
-            : self::STANDARD_SHIPPING_FEE;
+        return (int) $this->ghnShipping()->calculateShipping($subtotal, $totalQuantity, $destination)['fee'];
     }
 
     /**
@@ -187,11 +212,21 @@ class CheckoutService
         ?string $voucherCode,
         int $paymentMethodId
     ): array {
+        $shippingDestination = [
+            'to_district_id' => $customer['to_district_id'] ?? null,
+            'to_ward_code' => $customer['to_ward_code'] ?? null,
+        ];
+
+        // Tính trước cước GHN ngoài transaction để không giữ lock DB trong lúc chờ HTTP API.
+        $precomputedShipping = $this->precomputeGhnShipping($cart, $shippingDestination);
+
         $confirmation = DB::transaction(function () use (
             $customer,
             $cart,
             $voucherCode,
-            $paymentMethodId
+            $paymentMethodId,
+            $shippingDestination,
+            $precomputedShipping
         ): array {
 
             // Kiểm tra phương thức thanh toán còn hoạt động.
@@ -226,11 +261,13 @@ class CheckoutService
                 }
             }
 
-            // Tính lại giá và kiểm tra tồn kho trước khi đặt hàng.
+            // Tính lại giá, phí ship và kiểm tra tồn kho trước khi đặt hàng.
             $quote = $this->quote(
                 $lockedCart,
                 $voucherCode,
-                true
+                true,
+                $shippingDestination,
+                $precomputedShipping
             );
 
             $orderCode = 'AO'
@@ -403,6 +440,56 @@ class CheckoutService
     private function cartService(): CartService
     {
         return $this->cartService ??= app(CartService::class);
+    }
+
+    private function ghnShipping(): GhnShippingService
+    {
+        return $this->ghnShipping ??= app(GhnShippingService::class);
+    }
+
+    /**
+     * @param  array{to_district_id?: int|string|null, to_ward_code?: string|null}  $shippingDestination
+     * @return array{subtotal: int, quantity: int, shipping: array<string, mixed>}|null
+     */
+    private function precomputeGhnShipping(array $cart, array $shippingDestination): ?array
+    {
+        $toDistrictId = filter_var($shippingDestination['to_district_id'] ?? null, FILTER_VALIDATE_INT);
+        $toWardCode = trim((string) ($shippingDestination['to_ward_code'] ?? ''));
+
+        if ($toDistrictId === false || $toDistrictId < 1 || $toWardCode === '' || ! $this->ghnShipping()->isConfigured()) {
+            return null;
+        }
+
+        $sourceCart = Auth::check() && Schema::hasTable('gio_hangs') && Schema::hasTable('chi_tiet_gio_hangs')
+            ? $this->cartService()->getSelectedCart()
+            : $this->cartService()->getSelectedCart($cart);
+
+        if ($sourceCart === []) {
+            return null;
+        }
+
+        try {
+            $previewQuote = $this->quote($sourceCart, null, false, $shippingDestination);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        $quantity = array_sum(array_map(
+            static fn (array $line): int => (int) ($line['quantity'] ?? 0),
+            $previewQuote['lines'] ?? []
+        ));
+
+        return [
+            'subtotal' => (int) ($previewQuote['subtotal'] ?? 0),
+            'quantity' => $quantity,
+            'shipping' => [
+                'fee' => (int) ($previewQuote['shipping_fee'] ?? 0),
+                'source' => (string) ($previewQuote['shipping_source'] ?? 'fallback_no_address'),
+                'is_fallback' => (bool) ($previewQuote['shipping_is_fallback'] ?? false),
+                'provider' => (string) ($previewQuote['shipping_provider'] ?? 'Biểu phí tiêu chuẩn'),
+                'note' => (string) ($previewQuote['shipping_note'] ?? ''),
+            ],
+        ];
     }
 
     /**

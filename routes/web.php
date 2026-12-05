@@ -48,6 +48,12 @@ Route::patch('/cart/items/{item}/selection', [StorefrontController::class, 'upda
 Route::patch('/cart/selection', [StorefrontController::class, 'toggleCartSelectAll'])->name('shop.cart.selection');
 Route::delete('/cart/items/{item}', [StorefrontController::class, 'removeFromCart'])->name('shop.cart.items.destroy');
 Route::get('/checkout', [StorefrontController::class, 'checkout'])->name('shop.checkout');
+Route::post('/checkout/shipping-fee', [StorefrontController::class, 'previewShippingFee'])
+    ->middleware('throttle:30,1')
+    ->name('shop.checkout.shipping-fee');
+Route::get('/checkout/ghn/locations', [StorefrontController::class, 'ghnLocations'])
+    ->middleware('throttle:60,1')
+    ->name('shop.checkout.ghn-locations');
 Route::post('/checkout/voucher', [StorefrontController::class, 'applyVoucher'])
     ->middleware('throttle:20,1')
     ->name('shop.checkout.voucher.apply');
