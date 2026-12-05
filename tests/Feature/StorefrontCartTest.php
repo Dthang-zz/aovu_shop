@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Category;
 use App\Models\ChucVu;
 use App\Models\GioHang;
 use App\Models\Product;
@@ -308,6 +309,161 @@ class StorefrontCartTest extends TestCase
         ]);
     }
 
+    public function test_cart_highlights_out_of_stock_insufficient_and_discontinued_items_and_syncs_ajax_line_states(): void
+    {
+        [$oosProduct, $oosVariant] = $this->createProductWithVariant('HIGHLIGHT-OOS', stock: 3);
+        [$lowProduct, $lowVariant] = $this->createProductWithVariant('HIGHLIGHT-LOW', stock: 5);
+        [$stoppedProduct, $stoppedVariant] = $this->createProductWithVariant('HIGHLIGHT-STOP', stock: 5);
+        $deletedProduct = Product::create([
+            'ma_san_pham' => 'HIGHLIGHT-DEL',
+            'ten_san_pham' => 'Sản phẩm sắp xóa',
+            'gia_san_pham' => 150000,
+            'so_luong_ton' => 5,
+            'trang_thai' => true,
+        ]);
+        $deletedProductId = $deletedProduct->id;
+
+        // Giả lập trạng thái thay đổi sau khi khách đã thêm sản phẩm vào giỏ
+        $oosVariant->update(['stock' => 0]);
+        $oosProduct->update(['so_luong_ton' => 0]);
+        $lowVariant->update(['stock' => 2]);
+        $lowProduct->update(['so_luong_ton' => 2]);
+        $stoppedProduct->update(['trang_thai' => false]);
+        $deletedProduct->delete();
+
+        $sessionCart = [
+            'variant-'.$oosVariant->id => [
+                'product_id' => $oosProduct->id,
+                'variant_id' => $oosVariant->id,
+                'quantity' => 1,
+            ],
+            'variant-'.$lowVariant->id => [
+                'product_id' => $lowProduct->id,
+                'variant_id' => $lowVariant->id,
+                'quantity' => 4,
+            ],
+            'variant-'.$stoppedVariant->id => [
+                'product_id' => $stoppedProduct->id,
+                'variant_id' => $stoppedVariant->id,
+                'quantity' => 1,
+            ],
+            'product-'.$deletedProductId => [
+                'product_id' => $deletedProductId,
+                'variant_id' => null,
+                'quantity' => 1,
+            ],
+        ];
+
+        $response = $this->withSession(['storefront_cart' => $sessionCart])
+            ->get(route('shop.cart'));
+
+        $response->assertOk()
+            ->assertSee('cart-item-unavailable', false)
+            ->assertSee('Sản phẩm đã hết hàng')
+            ->assertSee('Chỉ còn 2 sản phẩm trong kho')
+            ->assertSee('Sản phẩm đã ngừng kinh doanh')
+            ->assertSee('Sản phẩm không còn tồn tại (#'.$deletedProductId.')')
+            ->assertSee('aria-disabled="true"', false);
+
+        // Giảm số lượng item thiếu tồn kho về mức hợp lệ qua AJAX -> line_states của chính dòng đó hết lỗi
+        $this->withSession(['storefront_cart' => $sessionCart])
+            ->patchJson(route('shop.cart.items.update', 'variant-'.$lowVariant->id), [
+                'quantity' => 2,
+            ])->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('can_checkout', false)
+            ->assertJsonPath('line_states.variant-'.$lowVariant->id.'.is_unavailable', false)
+            ->assertJsonPath('line_states.variant-'.$lowVariant->id.'.stock_issue_message', null)
+            ->assertJsonPath('line_states.variant-'.$oosVariant->id.'.is_unavailable', true)
+            ->assertJsonPath('line_states.variant-'.$oosVariant->id.'.stock_issue_message', 'Sản phẩm đã hết hàng');
+
+        // Khi chỉ còn item hợp lệ sau khi xóa hết item lỗi -> can_checkout chuyển về true
+        $this->withSession([
+            'storefront_cart' => [
+                'variant-'.$oosVariant->id => $sessionCart['variant-'.$oosVariant->id],
+                'variant-'.$lowVariant->id => [
+                    'product_id' => $lowProduct->id,
+                    'variant_id' => $lowVariant->id,
+                    'quantity' => 2,
+                ],
+            ],
+        ])->deleteJson(route('shop.cart.items.destroy', 'variant-'.$oosVariant->id))
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('can_checkout', true)
+            ->assertJsonPath('line_states.variant-'.$lowVariant->id.'.is_unavailable', false);
+    }
+
+    public function test_cart_displays_up_to_four_in_stock_same_category_recommendations_excluding_cart_items(): void
+    {
+        $categoryA = Category::create(['ten_danh_muc' => 'Áo khoác', 'trang_thai' => true]);
+        $categoryB = Category::create(['ten_danh_muc' => 'Quần dài', 'trang_thai' => true]);
+
+        [$cartProduct, $cartVariant] = $this->createProductWithVariant('REC-IN-CART', stock: 5, categoryId: $categoryA->id);
+
+        // 5 sản phẩm hợp lệ cùng danh mục A (chỉ lấy tối đa 4)
+        $validRecs = [];
+        for ($i = 1; $i <= 5; $i++) {
+            [$recProduct] = $this->createProductWithVariant('REC-VALID-'.$i, stock: 4, categoryId: $categoryA->id, featured: $i >= 2);
+            $validRecs[] = $recProduct;
+        }
+
+        // Khuyến mãi cho 1 sản phẩm gợi ý để kiểm tra hiển thị giá giảm + giá gốc
+        $promoId = DB::table('promotions')->insertGetId([
+            'ten_chuong_trinh' => 'Sale gợi ý',
+            'phan_tram_giam' => 20,
+            'ngay_bat_dau' => now()->subDay(),
+            'ngay_ket_thuc' => now()->addDay(),
+            'trang_thai' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('promotion_products')->insert([
+            'promotion_id' => $promoId,
+            'product_id' => $validRecs[4]->id,
+        ]);
+
+        // Sản phẩm cùng danh mục nhưng hết hàng hoặc ngừng kinh doanh -> không được gợi ý
+        [$oosSameCat] = $this->createProductWithVariant('REC-OOS-CAT', stock: 0, categoryId: $categoryA->id, featured: true);
+        [$inactiveSameCat] = $this->createProductWithVariant('REC-INACTIVE-CAT', stock: 10, categoryId: $categoryA->id, active: false, featured: true);
+        // Sản phẩm khác danh mục -> không được gợi ý khi giỏ có danh mục A
+        [$otherCatProduct] = $this->createProductWithVariant('REC-OTHER-CAT', stock: 10, categoryId: $categoryB->id, featured: true);
+
+        $response = $this->withSession([
+            'storefront_cart' => [
+                'variant-'.$cartVariant->id => [
+                    'product_id' => $cartProduct->id,
+                    'variant_id' => $cartVariant->id,
+                    'quantity' => 1,
+                ],
+            ],
+        ])->get(route('shop.cart'));
+
+        $response->assertOk()
+            ->assertSee('CÓ THỂ BẠN CŨNG THÍCH')
+            ->assertSee($validRecs[4]->ten_san_pham)
+            ->assertSee('200.000 ₫')
+            ->assertSee('250.000 ₫')
+            ->assertDontSee($oosSameCat->ten_san_pham)
+            ->assertDontSee($inactiveSameCat->ten_san_pham)
+            ->assertDontSee($otherCatProduct->ten_san_pham);
+
+        // Không hiển thị lại sản phẩm đã có trong giỏ ở block gợi ý
+        $recommendedSection = strstr((string) $response->getContent(), 'id="cart-recommended-section"');
+        $this->assertNotFalse($recommendedSection);
+        $this->assertStringNotContainsString($cartProduct->ten_san_pham, $recommendedSection);
+        $this->assertSame(4, substr_count($recommendedSection, 'product-quick-link'));
+
+        // Khi giỏ trống -> vẫn hiển thị sản phẩm nổi bật/mới nhất còn tồn kho
+        $this->withSession(['storefront_cart' => []])
+            ->get(route('shop.cart'))
+            ->assertOk()
+            ->assertSee('id="cart-empty-card" class="card storefront-card "', false)
+            ->assertSee('Giỏ hàng của bạn đang trống')
+            ->assertSee('CÓ THỂ BẠN CŨNG THÍCH')
+            ->assertSee($otherCatProduct->ten_san_pham);
+    }
+
     private function createCustomerAccount(string $email, string $password = 'Password123!'): TaiKhoan
     {
         $role = ChucVu::firstOrCreate(['ten_chuc_vu' => 'Khách hàng']);
@@ -325,14 +481,21 @@ class StorefrontCartTest extends TestCase
     /**
      * @return array{0: Product, 1: ProductVariant}
      */
-    private function createProductWithVariant(string $code, int $stock): array
-    {
+    private function createProductWithVariant(
+        string $code,
+        int $stock,
+        ?int $categoryId = null,
+        bool $active = true,
+        bool $featured = false
+    ): array {
         $product = Product::create([
             'ma_san_pham' => $code,
             'ten_san_pham' => 'Sản phẩm '.$code,
             'gia_san_pham' => 250000,
             'so_luong_ton' => $stock,
-            'trang_thai' => true,
+            'danh_muc_id' => $categoryId,
+            'noi_bat' => $featured,
+            'trang_thai' => $active,
         ]);
 
         $variant = ProductVariant::create([

@@ -8,6 +8,7 @@ use App\Services\CartService;
 use App\Services\CheckoutService;
 use App\Services\PromotionPricingService;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -153,33 +154,37 @@ class StorefrontController extends Controller
     /**
      * Trang giỏ hàng.
      */
-    public function cart(CartService $cartService, CheckoutService $checkout): View
-    {
+    public function cart(
+        CartService $cartService,
+        CheckoutService $checkout,
+        PromotionPricingService $pricing
+    ): View {
         $cart = $cartService->getCart();
+        $recommended = $this->recommendedProductsForCart($cart, $pricing);
 
         if ($cart === []) {
             return view('storefront.cart', [
                 'quote' => $cartService->emptyQuote(),
                 'cartError' => null,
                 'canCheckout' => false,
+                'recommendedProducts' => $recommended['products'],
+                'recommendedQuotes' => $recommended['quotes'],
             ]);
         }
 
-        $cartError = null;
-        $canCheckout = true;
+        [$quote, $canCheckout, $cartError] = $this->resolveCartQuoteForDisplay($cart, $cartService, $checkout);
 
-        try {
-            $quote = $checkout->quote($cart);
-        } catch (ValidationException $exception) {
-            $cartError = (string) (collect($exception->errors())->flatten()->first() ?: 'Một số sản phẩm trong giỏ hàng cần được kiểm tra lại.');
-            $quote = $cartService->buildSafeDisplayQuote($cart);
-            $canCheckout = false;
+        $lineProducts = collect($quote['lines'] ?? [])->pluck('product')->filter();
+        if ($lineProducts->isNotEmpty()) {
+            (new EloquentCollection($lineProducts->all()))->loadMissing('images');
         }
 
         return view('storefront.cart', [
             'quote' => $quote,
             'cartError' => $cartError,
             'canCheckout' => $canCheckout,
+            'recommendedProducts' => $recommended['products'],
+            'recommendedQuotes' => $recommended['quotes'],
         ]);
     }
 
@@ -228,17 +233,7 @@ class StorefrontController extends Controller
 
         if ($request->expectsJson()) {
             $cart = $cartService->getCart();
-            $cartError = null;
-            $canCheckout = true;
-
-            try {
-                $quote = $checkout->quote($cart);
-            } catch (ValidationException $exception) {
-                $cartError = (string) (collect($exception->errors())->flatten()->first() ?: '');
-                $quote = $cartService->buildSafeDisplayQuote($cart);
-                $canCheckout = false;
-            }
-
+            [$quote, $canCheckout, $cartError] = $this->resolveCartQuoteForDisplay($cart, $cartService, $checkout);
             $updatedLine = collect($quote['lines'])->firstWhere('cart_key', $item);
 
             return response()->json([
@@ -256,7 +251,8 @@ class StorefrontController extends Controller
                 'total' => (int) $quote['total'],
                 'cart_count' => (int) $updated['cart_count'],
                 'can_checkout' => $canCheckout,
-                'cart_error' => $cartError,
+                'cart_error' => $cartError ?? '',
+                'line_states' => $cartService->extractLineStates($quote),
             ]);
         }
 
@@ -285,19 +281,14 @@ class StorefrontController extends Controller
 
         if ($request->expectsJson()) {
             $cart = $cartService->getCart();
-            $cartError = null;
-            $canCheckout = $cart !== [];
+            $cartError = '';
+            $canCheckout = false;
 
             if ($cart === []) {
                 $quote = $cartService->emptyQuote();
             } else {
-                try {
-                    $quote = $checkout->quote($cart);
-                } catch (ValidationException $exception) {
-                    $cartError = (string) (collect($exception->errors())->flatten()->first() ?: '');
-                    $quote = $cartService->buildSafeDisplayQuote($cart);
-                    $canCheckout = false;
-                }
+                [$quote, $canCheckout, $resolvedError] = $this->resolveCartQuoteForDisplay($cart, $cartService, $checkout);
+                $cartError = $resolvedError ?? '';
             }
 
             return response()->json([
@@ -312,12 +303,95 @@ class StorefrontController extends Controller
                 'total' => (int) $quote['total'],
                 'can_checkout' => $canCheckout,
                 'cart_error' => $cartError,
+                'line_states' => $cartService->extractLineStates($quote),
             ]);
         }
 
         return redirect()
             ->route('shop.cart')
             ->with('success', 'Đã xóa sản phẩm khỏi giỏ hàng.');
+    }
+
+    /**
+     * Tính quote hiển thị cho trang giỏ hàng, tự fallback sang dữ liệu an toàn nếu có sản phẩm lỗi tồn kho/ngừng bán.
+     *
+     * @param  array<string, array{product_id: int, variant_id: ?int, quantity: int}>  $cart
+     * @return array{0: array<string, mixed>, 1: bool, 2: ?string}
+     */
+    private function resolveCartQuoteForDisplay(
+        array $cart,
+        CartService $cartService,
+        CheckoutService $checkout
+    ): array {
+        try {
+            $quote = $checkout->quote($cart);
+            $canCheckout = ! (bool) ($quote['has_unavailable_items'] ?? false);
+
+            return [$quote, $canCheckout, null];
+        } catch (ValidationException $exception) {
+            $cartError = (string) (collect($exception->errors())->flatten()->first() ?: 'Một số sản phẩm trong giỏ hàng cần được kiểm tra lại.');
+            $quote = $cartService->buildSafeDisplayQuote($cart);
+
+            return [$quote, false, $cartError];
+        }
+    }
+
+    /**
+     * Lấy tối đa 4 sản phẩm gợi ý cùng danh mục với giỏ hàng (hoặc nổi bật/mới nhất khi giỏ trống).
+     *
+     * @param  array<string, array{product_id: int, variant_id: ?int, quantity: int}>  $cart
+     * @return array{products: EloquentCollection<int, Product>, quotes: array<int, array<string, mixed>>}
+     */
+    private function recommendedProductsForCart(array $cart, PromotionPricingService $pricing): array
+    {
+        $cartProductIds = collect($cart)
+            ->pluck('product_id')
+            ->map(fn ($id): int => (int) $id)
+            ->filter(fn (int $id): bool => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+
+        $categoryIds = $cartProductIds !== []
+            ? Product::query()
+                ->whereIn('id', $cartProductIds)
+                ->whereNotNull('danh_muc_id')
+                ->pluck('danh_muc_id')
+                ->map(fn ($id): int => (int) $id)
+                ->unique()
+                ->values()
+                ->all()
+            : [];
+
+        $query = Product::query()
+            ->with(['images'])
+            ->where('trang_thai', true)
+            ->when($cartProductIds !== [], fn ($q) => $q->whereNotIn('id', $cartProductIds))
+            ->where(function ($q): void {
+                $q->whereHas('variants', function ($variantQuery): void {
+                    $variantQuery->where('status', 'active')
+                        ->where('stock', '>', 0);
+                })->orWhere(function ($simpleQuery): void {
+                    $simpleQuery->whereDoesntHave('variants', function ($variantQuery): void {
+                        $variantQuery->where('status', 'active');
+                    })->where('so_luong_ton', '>', 0);
+                });
+            });
+
+        if ($categoryIds !== []) {
+            $query->whereIn('danh_muc_id', $categoryIds);
+        }
+
+        $products = $query
+            ->orderByDesc('noi_bat')
+            ->orderByDesc('id')
+            ->limit(4)
+            ->get();
+
+        return [
+            'products' => $products,
+            'quotes' => $pricing->quotes($products),
+        ];
     }
 
     /**

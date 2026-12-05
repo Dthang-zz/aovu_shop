@@ -364,6 +364,7 @@ class CartService
             'total' => 0,
             'voucher' => null,
             'voucher_code' => null,
+            'has_unavailable_items' => false,
         ];
     }
 
@@ -381,7 +382,21 @@ class CartService
         }
 
         $productIds = array_values(array_unique(array_column($cart, 'product_id')));
-        $products = Product::query()->whereIn('id', $productIds)->get()->keyBy('id');
+        $products = Product::query()
+            ->with(['images'])
+            ->whereIn('id', $productIds)
+            ->get()
+            ->keyBy('id');
+
+        $productsWithActiveVariants = $productIds !== []
+            ? ProductVariant::query()
+                ->whereIn('product_id', $productIds)
+                ->where('status', 'active')
+                ->distinct()
+                ->pluck('product_id')
+                ->map(fn ($id): int => (int) $id)
+                ->all()
+            : [];
 
         $variantIds = collect($cart)->pluck('variant_id')->filter()->unique()->values();
         $variants = $variantIds->isNotEmpty()
@@ -392,15 +407,36 @@ class CartService
         $lines = [];
         $grossTotal = 0;
         $promotionDiscount = 0;
+        $hasUnavailableItems = false;
 
         foreach ($cart as $key => $item) {
             $product = $products->get($item['product_id']);
-            if (! $product) {
-                continue;
-            }
-
             $variant = $item['variant_id'] ? $variants->get($item['variant_id']) : null;
             $quantity = (int) $item['quantity'];
+
+            if (! $product) {
+                $hasUnavailableItems = true;
+                $lines[] = [
+                    'cart_key' => $key,
+                    'product' => null,
+                    'product_name' => 'Sản phẩm không còn tồn tại (#'.$item['product_id'].')',
+                    'variant' => null,
+                    'variant_id' => $item['variant_id'],
+                    'variant_label' => '',
+                    'quantity' => $quantity,
+                    'available_stock' => 0,
+                    'original_price' => 0,
+                    'unit_price' => 0,
+                    'line_gross' => 0,
+                    'promotion_discount' => 0,
+                    'line_total' => 0,
+                    'promotion' => null,
+                    'is_unavailable' => true,
+                    'stock_issue_message' => 'Sản phẩm đã ngừng kinh doanh',
+                ];
+
+                continue;
+            }
 
             $basePrice = ($variant && $variant->price !== null)
                 ? (int) $variant->price
@@ -426,19 +462,62 @@ class CartService
             }
             $variantLabel = collect($attributes)->map(fn ($value, $name) => $name.': '.$value)->implode(' / ');
 
+            $hasActiveVariants = in_array((int) $product->id, $productsWithActiveVariants, true);
+            $isUnavailable = false;
+            $stockIssueMessage = null;
+
+            if (! (bool) $product->trang_thai) {
+                $isUnavailable = true;
+                $stockIssueMessage = 'Sản phẩm đã ngừng kinh doanh';
+                $availableStock = 0;
+            } elseif ($item['variant_id'] !== null) {
+                if (! $variant || (int) $variant->product_id !== (int) $product->id || $variant->status !== 'active') {
+                    $isUnavailable = true;
+                    $stockIssueMessage = 'Phân loại sản phẩm đã ngừng kinh doanh';
+                    $availableStock = 0;
+                } else {
+                    $availableStock = max(0, (int) $variant->stock);
+                }
+            } elseif ($hasActiveVariants) {
+                $isUnavailable = true;
+                $stockIssueMessage = 'Vui lòng chọn phân loại sản phẩm mới';
+                $availableStock = 0;
+            } else {
+                $availableStock = max(0, (int) $product->so_luong_ton);
+            }
+
+            if (! $isUnavailable) {
+                if ($availableStock <= 0) {
+                    $isUnavailable = true;
+                    $stockIssueMessage = 'Sản phẩm đã hết hàng';
+                } elseif ($quantity > $availableStock) {
+                    $isUnavailable = true;
+                    $stockIssueMessage = "Chỉ còn {$availableStock} sản phẩm trong kho";
+                } elseif ($quantity > self::MAX_ITEM_QUANTITY) {
+                    $isUnavailable = true;
+                    $stockIssueMessage = 'Mỗi phân loại chỉ được mua tối đa '.self::MAX_ITEM_QUANTITY.' sản phẩm';
+                }
+            }
+
+            $hasUnavailableItems = $hasUnavailableItems || $isUnavailable;
+
             $lines[] = [
                 'cart_key' => $key,
                 'product' => $product,
+                'product_name' => $product->ten_san_pham,
                 'variant' => $variant,
                 'variant_id' => $variant?->id,
                 'variant_label' => $variantLabel,
                 'quantity' => $quantity,
+                'available_stock' => $availableStock,
                 'original_price' => $price['original_price'],
                 'unit_price' => $price['sale_price'],
                 'line_gross' => $lineGross,
                 'promotion_discount' => $lineDiscount,
                 'line_total' => $lineSubtotal,
                 'promotion' => $price['promotion'],
+                'is_unavailable' => $isUnavailable,
+                'stock_issue_message' => $stockIssueMessage,
             ];
         }
 
@@ -459,7 +538,37 @@ class CartService
             'total' => $subtotal + $shippingFee,
             'voucher' => null,
             'voucher_code' => null,
+            'has_unavailable_items' => $hasUnavailableItems,
         ];
+    }
+
+    /**
+     * Trích xuất trạng thái tồn kho/hợp lệ của từng dòng trong giỏ hàng cho phản hồi AJAX.
+     *
+     * @return array<string, array{is_unavailable: bool, stock_issue_message: ?string, available_stock: int}>
+     */
+    public function extractLineStates(array $quote): array
+    {
+        $states = [];
+        foreach ($quote['lines'] ?? [] as $line) {
+            $cartKey = $line['cart_key'] ?? null;
+            if (! is_string($cartKey) || $cartKey === '') {
+                continue;
+            }
+
+            $availableStock = $line['available_stock']
+                ?? ($line['variant']
+                    ? (int) $line['variant']->stock
+                    : (int) ($line['product']?->so_luong_ton ?? 0));
+
+            $states[$cartKey] = [
+                'is_unavailable' => (bool) ($line['is_unavailable'] ?? false),
+                'stock_issue_message' => $line['stock_issue_message'] ?? null,
+                'available_stock' => max(0, (int) $availableStock),
+            ];
+        }
+
+        return $states;
     }
 
     /**

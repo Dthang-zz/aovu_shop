@@ -2,11 +2,54 @@
 
 @section('title', 'Giỏ hàng - AOVU Shop')
 
+@section('styles')
+    <style>
+        .cart-item-thumb {
+            width: 68px;
+            height: 84px;
+            object-fit: cover;
+            border-radius: 6px;
+            background: #f3f4f6;
+            flex-shrink: 0;
+            transition: opacity .2s ease, filter .2s ease;
+        }
+
+        .cart-item-thumb-placeholder {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #9ca3af;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: .08em;
+        }
+
+        tr.cart-item-unavailable {
+            background-color: #FEF2F2;
+        }
+
+        tr.cart-item-unavailable > td:first-child {
+            border-left: 4px solid #DC2626;
+        }
+
+        tr.cart-item-unavailable .cart-item-thumb {
+            opacity: .5;
+            filter: grayscale(35%);
+        }
+
+        .cart-recommend-section {
+            margin-top: 3rem;
+        }
+    </style>
+@endsection
+
 @section('content')
     @php
         $lines = $quote['lines'] ?? [];
         $hasItems = count($lines) > 0;
-        $allowCheckout = $canCheckout ?? $hasItems;
+        $allowCheckout = ($canCheckout ?? $hasItems) && ! ($quote['has_unavailable_items'] ?? false);
+        $recommendedProducts = $recommendedProducts ?? collect();
+        $recommendedQuotes = $recommendedQuotes ?? [];
     @endphp
 
     <div class="container py-4">
@@ -44,27 +87,74 @@
                         @foreach ($lines as $line)
                             @php
                                 $cartKey = $line['cart_key'] ?? null;
-                                $availableStock = $line['variant']
-                                    ? (int) $line['variant']->stock
-                                    : (int) ($line['product']->so_luong_ton ?? 0);
+                                $product = $line['product'] ?? null;
+                                $productName = $line['product_name'] ?? $product?->ten_san_pham ?? 'Sản phẩm không còn tồn tại';
+                                $isUnavailable = (bool) ($line['is_unavailable'] ?? false);
+                                $stockIssueMessage = $line['stock_issue_message'] ?? null;
+                                $availableStock = (int) ($line['available_stock']
+                                    ?? ($line['variant']
+                                        ? (int) $line['variant']->stock
+                                        : (int) ($product?->so_luong_ton ?? 0)));
+
+                                $imagePath = $product?->hinh_anh ?: $product?->images?->first()?->link_hinh_anh;
+                                $imageUrl = $imagePath
+                                    ? (\Illuminate\Support\Str::startsWith($imagePath, ['http://', 'https://'])
+                                        ? $imagePath
+                                        : \Illuminate\Support\Facades\Storage::disk('public')->url($imagePath))
+                                    : null;
                             @endphp
 
-                            <tr data-cart-key="{{ $cartKey }}">
+                            <tr data-cart-key="{{ $cartKey }}" class="{{ $isUnavailable ? 'cart-item-unavailable' : '' }}">
                                 <td class="pl-3">
-                                    <strong>{{ $line['product']->ten_san_pham }}</strong>
-                                    @if (! empty($line['variant_label']))
-                                        <div class="small text-muted mt-1">{{ $line['variant_label'] }}</div>
-                                    @endif
-                                    <div class="small text-muted mt-1">
-                                        Tồn kho hiện tại: <span class="cart-line-stock">{{ number_format(max(0, $availableStock)) }}</span>
-                                    </div>
-                                    @if ($line['promotion'])
-                                        <div class="small text-danger mt-1">
-                                            Khuyến mãi:
-                                            <span class="cart-line-promo-discount">-{{ number_format($line['promotion_discount'], 0, ',', '.') }} ₫</span>
-                                            · {{ $line['promotion']->ten_chuong_trinh }}
+                                    <div class="d-flex align-items-start">
+                                        @if ($product && $product->trang_thai)
+                                            <a href="{{ route('shop.products.show', $product) }}" class="mr-3">
+                                                @if ($imageUrl)
+                                                    <img src="{{ $imageUrl }}" alt="{{ $productName }}" class="cart-item-thumb">
+                                                @else
+                                                    <div class="cart-item-thumb cart-item-thumb-placeholder">AOVU</div>
+                                                @endif
+                                            </a>
+                                        @else
+                                            <div class="mr-3">
+                                                @if ($imageUrl)
+                                                    <img src="{{ $imageUrl }}" alt="{{ $productName }}" class="cart-item-thumb">
+                                                @else
+                                                    <div class="cart-item-thumb cart-item-thumb-placeholder">AOVU</div>
+                                                @endif
+                                            </div>
+                                        @endif
+
+                                        <div class="min-w-0">
+                                            @if ($product && $product->trang_thai)
+                                                <a href="{{ route('shop.products.show', $product) }}" class="text-dark font-weight-bold text-decoration-none">
+                                                    {{ $productName }}
+                                                </a>
+                                            @else
+                                                <strong>{{ $productName }}</strong>
+                                            @endif
+
+                                            <div class="mt-1">
+                                                <span class="badge badge-danger cart-stock-issue-badge {{ $isUnavailable && $stockIssueMessage ? '' : 'd-none' }}">
+                                                    <i class="fas fa-exclamation-triangle mr-1"></i><span class="cart-stock-issue-text">{{ $stockIssueMessage }}</span>
+                                                </span>
+                                            </div>
+
+                                            @if (! empty($line['variant_label']))
+                                                <div class="small text-muted mt-1">{{ $line['variant_label'] }}</div>
+                                            @endif
+                                            <div class="small text-muted mt-1">
+                                                Tồn kho hiện tại: <span class="cart-line-stock">{{ number_format(max(0, $availableStock)) }}</span>
+                                            </div>
+                                            @if ($line['promotion'])
+                                                <div class="small text-danger mt-1">
+                                                    Khuyến mãi:
+                                                    <span class="cart-line-promo-discount">-{{ number_format($line['promotion_discount'], 0, ',', '.') }} ₫</span>
+                                                    · {{ $line['promotion']->ten_chuong_trinh }}
+                                                </div>
+                                            @endif
                                         </div>
-                                    @endif
+                                    </div>
                                 </td>
 
                                 <td>
@@ -72,7 +162,7 @@
                                 </td>
 
                                 <td>
-                                    @if ($cartKey !== null)
+                                    @if ($cartKey !== null && $product !== null)
                                         <form method="POST" action="{{ route('shop.cart.items.update', $cartKey) }}"
                                             class="d-flex align-items-center cart-update-form">
                                             @csrf
@@ -164,6 +254,78 @@
             </div>
         </div>
 
+        @if ($recommendedProducts->isNotEmpty())
+            <section id="cart-recommended-section" class="cart-recommend-section" aria-labelledby="cart-recommended-heading">
+                <div class="d-flex align-items-end justify-content-between flex-wrap mb-3">
+                    <div>
+                        <div class="section-eyebrow mb-1">Gợi ý cho bạn</div>
+                        <h2 id="cart-recommended-heading" class="section-heading h4 mb-0">CÓ THỂ BẠN CŨNG THÍCH</h2>
+                    </div>
+                    <a href="{{ route('shop.products.index') }}" class="small text-dark font-weight-bold text-decoration-none">
+                        Xem tất cả <i class="fas fa-arrow-right ml-1"></i>
+                    </a>
+                </div>
+
+                <div class="row">
+                    @foreach ($recommendedProducts as $recProduct)
+                        @php
+                            $recQuote = $recommendedQuotes[$recProduct->id] ?? [
+                                'original_price' => (int) $recProduct->gia_san_pham,
+                                'sale_price' => (int) $recProduct->gia_san_pham,
+                                'discount_percent' => 0,
+                                'promotion' => null,
+                            ];
+                            $recImagePath = $recProduct->hinh_anh ?: $recProduct->images->first()?->link_hinh_anh;
+                            $recImageUrl = $recImagePath
+                                ? (\Illuminate\Support\Str::startsWith($recImagePath, ['http://', 'https://'])
+                                    ? $recImagePath
+                                    : \Illuminate\Support\Facades\Storage::disk('public')->url($recImagePath))
+                                : null;
+                        @endphp
+
+                        <div class="col-6 col-md-4 col-lg-3 mb-4">
+                            <div class="card storefront-card product-card h-100">
+                                <a href="{{ route('shop.products.show', $recProduct) }}" class="product-image-wrap">
+                                    @if ($recImageUrl)
+                                        <img class="card-img-top storefront-image" src="{{ $recImageUrl }}" alt="{{ $recProduct->ten_san_pham }}" loading="lazy">
+                                    @else
+                                        <div class="storefront-image d-flex align-items-center justify-content-center text-muted">
+                                            <i class="far fa-image fa-3x"></i>
+                                        </div>
+                                    @endif
+
+                                    @if ($recQuote['promotion'])
+                                        <span class="badge badge-danger position-absolute" style="top:12px;left:12px;padding:8px 10px;">
+                                            -{{ rtrim(rtrim(number_format($recQuote['discount_percent'], 2, ',', '.'), '0'), ',') }}%
+                                        </span>
+                                    @endif
+                                </a>
+
+                                <div class="card-body d-flex flex-column">
+                                    <a href="{{ route('shop.products.show', $recProduct) }}" class="product-name">
+                                        {{ $recProduct->ten_san_pham }}
+                                    </a>
+
+                                    <div class="mt-2">
+                                        @if ($recQuote['promotion'])
+                                            <span class="product-price text-danger">{{ number_format($recQuote['sale_price'], 0, ',', '.') }} ₫</span>
+                                            <span class="price-old ml-1">{{ number_format($recQuote['original_price'], 0, ',', '.') }} ₫</span>
+                                        @else
+                                            <span class="product-price">{{ number_format($recQuote['original_price'], 0, ',', '.') }} ₫</span>
+                                        @endif
+                                    </div>
+
+                                    <a href="{{ route('shop.products.show', $recProduct) }}" class="product-quick-link mt-auto">
+                                        Xem chi tiết <i class="fas fa-arrow-right ml-1"></i>
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            </section>
+        @endif
+
     </div>
 @endsection
 
@@ -226,6 +388,48 @@
                 updateHeaderBadge(data.cart_count);
             };
 
+            const syncLineStates = (lineStates) => {
+                if (!lineStates || typeof lineStates !== 'object') return;
+
+                document.querySelectorAll('#cart-items-body tr[data-cart-key]').forEach((row) => {
+                    const key = row.dataset.cartKey;
+                    const state = key ? lineStates[key] : null;
+                    if (!state) return;
+
+                    const unavailable = Boolean(state.is_unavailable);
+                    row.classList.toggle('cart-item-unavailable', unavailable);
+
+                    const badge = row.querySelector('.cart-stock-issue-badge');
+                    const badgeText = row.querySelector('.cart-stock-issue-text');
+                    if (badge && badgeText) {
+                        const message = state.stock_issue_message || '';
+                        badgeText.textContent = message;
+                        badge.classList.toggle('d-none', !unavailable || !message);
+                    }
+
+                    const stockEl = row.querySelector('.cart-line-stock');
+                    if (stockEl && typeof state.available_stock !== 'undefined') {
+                        stockEl.textContent = Number(state.available_stock).toLocaleString('vi-VN');
+                    }
+
+                    if (!unavailable) {
+                        const rowError = row.querySelector('.cart-item-error');
+                        if (rowError) {
+                            rowError.classList.add('d-none');
+                            rowError.textContent = '';
+                        }
+                    }
+                });
+            };
+
+            if (checkoutBtn) {
+                checkoutBtn.addEventListener('click', (event) => {
+                    if (checkoutBtn.classList.contains('disabled') || checkoutBtn.getAttribute('aria-disabled') === 'true') {
+                        event.preventDefault();
+                    }
+                });
+            }
+
             const submitQuantityUpdate = async (form) => {
                 const row = form.closest('tr');
                 const input = form.querySelector('.cart-quantity-input');
@@ -280,6 +484,7 @@
                     }
 
                     updateSummary(data);
+                    syncLineStates(data.line_states);
                     setPageAlert(data.cart_error ? 'warning' : 'success', data.cart_error || data.message || 'Đã cập nhật giỏ hàng.');
                 } catch (error) {
                     input.value = lastValidQty;
@@ -334,6 +539,7 @@
 
                         if (row) row.remove();
                         updateSummary(data);
+                        syncLineStates(data.line_states);
 
                         if (data.is_empty) {
                             if (filledCard) filledCard.classList.add('d-none');
