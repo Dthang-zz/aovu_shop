@@ -365,17 +365,37 @@ class StorefrontCartTest extends TestCase
             ->assertSee('Sản phẩm không còn tồn tại (#'.$deletedProductId.')')
             ->assertSee('aria-disabled="true"', false);
 
-        // Giảm số lượng item thiếu tồn kho về mức hợp lệ qua AJAX -> line_states của chính dòng đó hết lỗi
+        // Giảm số lượng item thiếu tồn kho về mức hợp lệ qua AJAX -> line_states của chính dòng đó hết lỗi và cho phép thanh toán dòng hợp lệ đó (các dòng lỗi tự bỏ chọn)
         $this->withSession(['storefront_cart' => $sessionCart])
             ->patchJson(route('shop.cart.items.update', 'variant-'.$lowVariant->id), [
                 'quantity' => 2,
             ])->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('can_checkout', false)
+            ->assertJsonPath('can_checkout', true)
+            ->assertJsonPath('selected_count', 1)
             ->assertJsonPath('line_states.variant-'.$lowVariant->id.'.is_unavailable', false)
+            ->assertJsonPath('line_states.variant-'.$lowVariant->id.'.is_selected', true)
             ->assertJsonPath('line_states.variant-'.$lowVariant->id.'.stock_issue_message', null)
             ->assertJsonPath('line_states.variant-'.$oosVariant->id.'.is_unavailable', true)
+            ->assertJsonPath('line_states.variant-'.$oosVariant->id.'.is_selected', false)
             ->assertJsonPath('line_states.variant-'.$oosVariant->id.'.stock_issue_message', 'Sản phẩm đã hết hàng');
+
+        // Nếu xóa item hợp lệ và chỉ còn item hết hàng -> can_checkout chuyển về false
+        $this->withSession([
+            'storefront_cart' => [
+                'variant-'.$oosVariant->id => $sessionCart['variant-'.$oosVariant->id],
+                'variant-'.$lowVariant->id => [
+                    'product_id' => $lowProduct->id,
+                    'variant_id' => $lowVariant->id,
+                    'quantity' => 2,
+                ],
+            ],
+        ])->deleteJson(route('shop.cart.items.destroy', 'variant-'.$lowVariant->id))
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('can_checkout', false)
+            ->assertJsonPath('selected_count', 0)
+            ->assertJsonPath('line_states.variant-'.$oosVariant->id.'.is_unavailable', true);
 
         // Khi chỉ còn item hợp lệ sau khi xóa hết item lỗi -> can_checkout chuyển về true
         $this->withSession([
@@ -462,6 +482,256 @@ class StorefrontCartTest extends TestCase
             ->assertSee('Giỏ hàng của bạn đang trống')
             ->assertSee('CÓ THỂ BẠN CŨNG THÍCH')
             ->assertSee($otherCatProduct->ten_san_pham);
+    }
+
+    public function test_authenticated_partial_checkout_toggles_selection_persists_across_reload_and_keeps_unselected_items(): void
+    {
+        $account = $this->createCustomerAccount('partial-auth@example.test');
+        [$productA, $variantA] = $this->createProductWithVariant('PART-A', stock: 5);
+        [$productB, $variantB] = $this->createProductWithVariant('PART-B', stock: 5);
+        $variantA->update(['price' => 200000]);
+        $variantB->update(['price' => 300000]);
+
+        $paymentMethodId = DB::table('phuong_thuc_thanh_toans')
+            ->where('ma_phuong_thuc', 'COD')
+            ->value('id');
+
+        $this->actingAs($account)->postJson(route('shop.cart.items.store'), [
+            'product_id' => $productA->id,
+            'variant_id' => $variantA->id,
+            'quantity' => 1,
+        ])->assertOk();
+
+        $this->actingAs($account)->postJson(route('shop.cart.items.store'), [
+            'product_id' => $productB->id,
+            'variant_id' => $variantB->id,
+            'quantity' => 2,
+        ])->assertOk();
+
+        // Bỏ chọn item B qua AJAX -> tạm tính chỉ còn 200.000₫ (chỉ tính item A)
+        $this->actingAs($account)
+            ->patchJson(route('shop.cart.items.selection', 'variant-'.$variantB->id), [
+                'is_selected' => false,
+            ])
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('is_selected', false)
+            ->assertJsonPath('selected_count', 1)
+            ->assertJsonPath('all_selected', false)
+            ->assertJsonPath('subtotal', 200000)
+            ->assertJsonPath('shipping_fee', 30000)
+            ->assertJsonPath('total', 230000)
+            ->assertJsonPath('can_checkout', true)
+            ->assertJsonPath('line_states.variant-'.$variantA->id.'.is_selected', true)
+            ->assertJsonPath('line_states.variant-'.$variantB->id.'.is_selected', false);
+
+        // Reload lại trang /cart vẫn giữ đúng trạng thái chọn trong DB và tạm tính 200.000 ₫
+        $this->actingAs($account)
+            ->get(route('shop.cart'))
+            ->assertOk()
+            ->assertSee('200.000 ₫')
+            ->assertSee('<strong id="cart-selected-count">1</strong>', false);
+
+        // Thêm thêm số lượng của item B đang bỏ chọn -> không ép reset is_selected về true
+        $this->actingAs($account)->postJson(route('shop.cart.items.store'), [
+            'product_id' => $productB->id,
+            'variant_id' => $variantB->id,
+            'quantity' => 1,
+        ])->assertOk();
+
+        $dbCart = GioHang::query()->where('tai_khoan_id', $account->id)->firstOrFail();
+        $this->assertDatabaseHas('chi_tiet_gio_hangs', [
+            'gio_hang_id' => $dbCart->id,
+            'product_variant_id' => $variantB->id,
+            'so_luong' => 3,
+            'is_selected' => 0,
+        ]);
+
+        // Chọn tất cả rồi bỏ chọn tất cả qua AJAX
+        $this->actingAs($account)
+            ->patchJson(route('shop.cart.selection'), ['is_selected' => true])
+            ->assertOk()
+            ->assertJsonPath('selected_count', 2)
+            ->assertJsonPath('all_selected', true)
+            ->assertJsonPath('subtotal', 1100000)
+            ->assertJsonPath('shipping_fee', 0)
+            ->assertJsonPath('can_checkout', true);
+
+        $this->actingAs($account)
+            ->patchJson(route('shop.cart.selection'), ['is_selected' => false])
+            ->assertOk()
+            ->assertJsonPath('selected_count', 0)
+            ->assertJsonPath('all_selected', false)
+            ->assertJsonPath('subtotal', 0)
+            ->assertJsonPath('can_checkout', false);
+
+        // Khi chưa chọn món nào -> chặn cả GET /checkout, voucher và POST /checkout
+        $this->actingAs($account)
+            ->get(route('shop.checkout'))
+            ->assertRedirect(route('shop.cart'))
+            ->assertSessionHas('error');
+
+        $this->actingAs($account)
+            ->postJson(route('shop.checkout.voucher.apply'), ['voucher_code' => 'ANYCODE'])
+            ->assertStatus(422)
+            ->assertJsonPath('success', false);
+
+        $this->actingAs($account)
+            ->post(route('shop.checkout.store'), [
+                'ten_nguoi_nhan' => 'Khách Partial',
+                'email_nguoi_nhan' => $account->email,
+                'sdt_nguoi_nhan' => '0912345678',
+                'dia_chi_nguoi_nhan' => '123 Đường Test',
+                'phuong_thuc_thanh_toan_id' => $paymentMethodId,
+            ])
+            ->assertRedirect(route('shop.cart'))
+            ->assertSessionHasErrors('cart');
+
+        $this->assertDatabaseCount('don_hangs', 0);
+
+        // Chọn lại chỉ item A -> trang checkout chỉ hiển thị item A (200k + ship 30k)
+        $this->actingAs($account)
+            ->patchJson(route('shop.cart.items.selection', 'variant-'.$variantA->id), ['is_selected' => true])
+            ->assertOk();
+
+        $this->actingAs($account)
+            ->get(route('shop.checkout'))
+            ->assertOk()
+            ->assertSee($productA->ten_san_pham)
+            ->assertDontSee($productB->ten_san_pham)
+            ->assertSee('230.000₫');
+
+        // Đặt hàng chỉ mua item A -> chỉ trừ kho và xóa item A, giữ nguyên item B trong DB
+        $this->actingAs($account)
+            ->post(route('shop.checkout.store'), [
+                'ten_nguoi_nhan' => 'Khách Partial',
+                'email_nguoi_nhan' => $account->email,
+                'sdt_nguoi_nhan' => '0912345678',
+                'dia_chi_nguoi_nhan' => '123 Đường Test',
+                'phuong_thuc_thanh_toan_id' => $paymentMethodId,
+            ])
+            ->assertRedirect(route('shop.checkout.success'));
+
+        $this->assertDatabaseHas('don_hangs', [
+            'tai_khoan_id' => $account->id,
+            'tien_hang' => 200000,
+            'phi_van_chuyen' => 30000,
+            'tong_tien' => 230000,
+        ]);
+        $this->assertDatabaseHas('product_variants', ['id' => $variantA->id, 'stock' => 4]);
+        $this->assertDatabaseHas('product_variants', ['id' => $variantB->id, 'stock' => 5]);
+        $this->assertDatabaseMissing('chi_tiet_gio_hangs', [
+            'gio_hang_id' => $dbCart->id,
+            'product_variant_id' => $variantA->id,
+        ]);
+        $this->assertDatabaseHas('chi_tiet_gio_hangs', [
+            'gio_hang_id' => $dbCart->id,
+            'product_variant_id' => $variantB->id,
+            'so_luong' => 3,
+            'is_selected' => 0,
+        ]);
+    }
+
+    public function test_guest_partial_checkout_preserves_selection_on_login_merge_and_checkout(): void
+    {
+        $account = $this->createCustomerAccount('guest-merge-sel@example.test', 'Password123!');
+        [$productA, $variantA] = $this->createProductWithVariant('GPART-A', stock: 5);
+        [$productB, $variantB] = $this->createProductWithVariant('GPART-B', stock: 5);
+        [$oosProduct, $oosVariant] = $this->createProductWithVariant('GPART-OOS', stock: 3);
+
+        // Khách vãng lai thêm A, B và C(OOS)
+        $this->postJson(route('shop.cart.items.store'), [
+            'product_id' => $productA->id,
+            'variant_id' => $variantA->id,
+            'quantity' => 1,
+        ])->assertOk();
+        $this->postJson(route('shop.cart.items.store'), [
+            'product_id' => $productB->id,
+            'variant_id' => $variantB->id,
+            'quantity' => 1,
+        ])->assertOk();
+        $this->postJson(route('shop.cart.items.store'), [
+            'product_id' => $oosProduct->id,
+            'variant_id' => $oosVariant->id,
+            'quantity' => 1,
+        ])->assertOk();
+
+        // Sản phẩm C hết hàng sau khi thêm -> bị chặn chọn lên true (422)
+        $oosVariant->update(['stock' => 0]);
+        $oosProduct->update(['so_luong_ton' => 0]);
+
+        $this->patchJson(route('shop.cart.items.selection', 'variant-'.$oosVariant->id), [
+            'is_selected' => true,
+        ])->assertStatus(422)
+            ->assertJsonPath('success', false);
+
+        // Khách bỏ chọn B (chỉ chọn A)
+        $this->patchJson(route('shop.cart.items.selection', 'variant-'.$variantB->id), [
+            'is_selected' => false,
+        ])->assertOk()
+            ->assertJsonPath('selected_count', 1)
+            ->assertJsonPath('subtotal', 250000);
+
+        // Tài khoản DB có sẵn item A ở trạng thái bỏ chọn trước đó -> khi login merge, DB giữ nguyên is_selected = false của A, còn B (mới) giữ is_selected = false từ Session
+        $dbCart = GioHang::query()->create(['tai_khoan_id' => $account->id]);
+        $dbCart->chiTiets()->create([
+            'san_pham_id' => $productA->id,
+            'product_variant_id' => $variantA->id,
+            'so_luong' => 1,
+            'is_selected' => false,
+        ]);
+
+        $this->post(route('login.store'), [
+            'email' => $account->email,
+            'password' => 'Password123!',
+        ])->assertRedirect(route('shop.products.index'));
+
+        $this->assertDatabaseHas('chi_tiet_gio_hangs', [
+            'gio_hang_id' => $dbCart->id,
+            'product_variant_id' => $variantA->id,
+            'so_luong' => 2,
+            'is_selected' => 0,
+        ]);
+        $this->assertDatabaseHas('chi_tiet_gio_hangs', [
+            'gio_hang_id' => $dbCart->id,
+            'product_variant_id' => $variantB->id,
+            'so_luong' => 1,
+            'is_selected' => 0,
+        ]);
+
+        // Kiểm tra lại luồng Guest đặt hàng giữ lại item chưa chọn trong Session
+        auth()->logout();
+        $paymentMethodId = DB::table('phuong_thuc_thanh_toans')
+            ->where('ma_phuong_thuc', 'COD')
+            ->value('id');
+
+        $this->postJson(route('shop.cart.items.store'), [
+            'product_id' => $productA->id,
+            'variant_id' => $variantA->id,
+            'quantity' => 1,
+        ])->assertOk();
+        $this->postJson(route('shop.cart.items.store'), [
+            'product_id' => $productB->id,
+            'variant_id' => $variantB->id,
+            'quantity' => 1,
+        ])->assertOk();
+
+        $this->patchJson(route('shop.cart.items.selection', 'variant-'.$variantB->id), [
+            'is_selected' => false,
+        ])->assertOk();
+
+        $this->post(route('shop.checkout.store'), [
+            'ten_nguoi_nhan' => 'Guest Partial',
+            'email_nguoi_nhan' => 'guest-partial@example.test',
+            'sdt_nguoi_nhan' => '0987654321',
+            'dia_chi_nguoi_nhan' => '456 Đường Test',
+            'phuong_thuc_thanh_toan_id' => $paymentMethodId,
+        ])->assertRedirect(route('shop.checkout.success'));
+
+        $this->assertDatabaseHas('product_variants', ['id' => $variantA->id, 'stock' => 4]);
+        $this->assertDatabaseHas('product_variants', ['id' => $variantB->id, 'stock' => 5]);
+        $this->assertNull(session('storefront_cart.variant-'.$variantA->id));
+        $this->assertSame(1, session('storefront_cart.variant-'.$variantB->id.'.quantity'));
     }
 
     private function createCustomerAccount(string $email, string $password = 'Password123!'): TaiKhoan

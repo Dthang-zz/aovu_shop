@@ -16,6 +16,8 @@ class CartService
 {
     public const SESSION_KEY = 'storefront_cart';
 
+    public const SESSION_SELECTION_KEY = 'storefront_cart_selection';
+
     public const MAX_ITEM_QUANTITY = 100;
 
     public function __construct(
@@ -25,7 +27,7 @@ class CartService
     /**
      * Lấy giỏ hàng hiện tại dưới dạng mảng chuẩn hóa cho CheckoutService.
      *
-     * @return array<string, array{product_id: int, variant_id: ?int, quantity: int}>
+     * @return array<string, array{product_id: int, variant_id: ?int, quantity: int, is_selected: bool}>
      */
     public function getCart(): array
     {
@@ -34,6 +36,22 @@ class CartService
         }
 
         return $this->getSessionCart();
+    }
+
+    /**
+     * Lọc ra các sản phẩm đang được chọn mua trong giỏ hàng.
+     *
+     * @param  array<string, array<string, mixed>>|null  $cart
+     * @return array<string, array{product_id: int, variant_id: ?int, quantity: int, is_selected: bool}>
+     */
+    public function getSelectedCart(?array $cart = null): array
+    {
+        $items = $cart ?? $this->getCart();
+
+        return array_filter(
+            $items,
+            static fn (array $item): bool => (bool) ($item['is_selected'] ?? true)
+        );
     }
 
     /**
@@ -77,29 +95,48 @@ class CartService
                         'so_luong' => $nextQuantity,
                     ]);
                 } else {
-                    ChiTietGioHang::query()->create([
+                    $createData = [
                         'gio_hang_id' => $cartModel->id,
                         'san_pham_id' => $product->id,
                         'product_variant_id' => $variant?->id,
                         'so_luong' => $nextQuantity,
-                    ]);
+                    ];
+                    if ($this->hasSelectedColumn()) {
+                        $createData['is_selected'] = true;
+                    }
+                    ChiTietGioHang::query()->create($createData);
                 }
 
                 return $nextQuantity;
             });
         } else {
-            $cart = $this->getSessionCart();
+            $raw = Session::get(self::SESSION_KEY, []);
+            $cart = $this->normalizeCart(is_array($raw) ? $raw : []);
+            $alreadyExists = isset($cart[$key]);
             $currentQty = (int) ($cart[$key]['quantity'] ?? 0);
             $nextQuantity = $currentQty + $quantity;
 
             $this->assertQuantityWithinLimits($nextQuantity, $availableStock);
 
-            $cart[$key] = [
+            $nextItem = [
                 'product_id' => $product->id,
                 'variant_id' => $variant?->id,
                 'quantity' => $nextQuantity,
             ];
+            if ($alreadyExists && is_array($raw[$key] ?? null) && array_key_exists('is_selected', $raw[$key])) {
+                $nextItem['is_selected'] = (bool) $raw[$key]['is_selected'];
+            }
+
+            $cart[$key] = $nextItem;
             Session::put(self::SESSION_KEY, $cart);
+
+            if (! $alreadyExists) {
+                $selectionMap = $this->getSessionSelectionMap();
+                if (array_key_exists($key, $selectionMap)) {
+                    unset($selectionMap[$key]);
+                    $this->putSessionSelectionMap($selectionMap);
+                }
+            }
         }
 
         return [
@@ -216,7 +253,8 @@ class CartService
             return true;
         }
 
-        $cart = $this->getSessionCart();
+        $raw = Session::get(self::SESSION_KEY, []);
+        $cart = $this->normalizeCart(is_array($raw) ? $raw : []);
         if (! isset($cart[$itemKey])) {
             return false;
         }
@@ -224,7 +262,149 @@ class CartService
         unset($cart[$itemKey]);
         Session::put(self::SESSION_KEY, $cart);
 
+        $selectionMap = $this->getSessionSelectionMap();
+        if (array_key_exists($itemKey, $selectionMap)) {
+            unset($selectionMap[$itemKey]);
+            $this->putSessionSelectionMap($selectionMap);
+        }
+
         return true;
+    }
+
+    /**
+     * Cập nhật trạng thái chọn mua cho một dòng trong giỏ hàng.
+     *
+     * @return array{cart_key: string, is_selected: bool}|null
+     */
+    public function updateSelection(string $itemKey, bool $selected): ?array
+    {
+        $parsed = $this->parseItemKey($itemKey);
+        if ($parsed === null) {
+            return null;
+        }
+
+        $cart = $this->getCart();
+        if (! isset($cart[$itemKey])) {
+            return null;
+        }
+
+        if ($selected) {
+            $singleQuote = $this->buildSafeDisplayQuote([$itemKey => $cart[$itemKey]]);
+            $line = $singleQuote['lines'][0] ?? null;
+            if ($line && (bool) ($line['is_unavailable'] ?? false)) {
+                throw ValidationException::withMessages([
+                    'selection' => $line['stock_issue_message'] ?: 'Sản phẩm hiện không khả dụng để chọn mua.',
+                ]);
+            }
+        }
+
+        if (Auth::check() && $this->hasDatabaseCartTables()) {
+            $cartModel = GioHang::query()
+                ->where('tai_khoan_id', (int) Auth::id())
+                ->first();
+
+            if (! $cartModel) {
+                return null;
+            }
+
+            $detail = $this->findDatabaseDetailByParsedKey($cartModel->id, $parsed);
+            if (! $detail) {
+                return null;
+            }
+
+            if ($this->hasSelectedColumn()) {
+                $detail->update(['is_selected' => $selected]);
+            }
+
+            return [
+                'cart_key' => $itemKey,
+                'is_selected' => $selected,
+            ];
+        }
+
+        $selectionMap = $this->getSessionSelectionMap();
+        $selectionMap[$itemKey] = $selected;
+        $this->putSessionSelectionMap($selectionMap);
+
+        $raw = Session::get(self::SESSION_KEY, []);
+        if (is_array($raw) && is_array($raw[$itemKey] ?? null) && array_key_exists('is_selected', $raw[$itemKey])) {
+            $raw[$itemKey]['is_selected'] = $selected;
+            Session::put(self::SESSION_KEY, $raw);
+        }
+
+        return [
+            'cart_key' => $itemKey,
+            'is_selected' => $selected,
+        ];
+    }
+
+    /**
+     * Chọn hoặc bỏ chọn tất cả các sản phẩm hợp lệ trong giỏ hàng.
+     *
+     * @return array<string, array{product_id: int, variant_id: ?int, quantity: int, is_selected: bool}>
+     */
+    public function toggleSelectAll(bool $selected): array
+    {
+        $cart = $this->getCart();
+        if ($cart === []) {
+            return [];
+        }
+
+        $availableMap = [];
+        if ($selected) {
+            $quote = $this->buildSafeDisplayQuote($cart);
+            foreach ($quote['lines'] as $line) {
+                $key = $line['cart_key'] ?? null;
+                if (is_string($key) && $key !== '') {
+                    $availableMap[$key] = ! (bool) ($line['is_unavailable'] ?? false);
+                }
+            }
+        }
+
+        if (Auth::check() && $this->hasDatabaseCartTables()) {
+            $cartModel = GioHang::query()
+                ->where('tai_khoan_id', (int) Auth::id())
+                ->first();
+
+            if ($cartModel && $this->hasSelectedColumn()) {
+                if (! $selected) {
+                    $cartModel->chiTiets()->update(['is_selected' => false]);
+                } else {
+                    DB::transaction(function () use ($cartModel, $availableMap): void {
+                        $details = $cartModel->chiTiets()->with('variant')->lockForUpdate()->get();
+                        foreach ($details as $detail) {
+                            $productId = (int) ($detail->san_pham_id ?: $detail->variant?->product_id);
+                            $variantId = $detail->product_variant_id ? (int) $detail->product_variant_id : null;
+                            $key = $this->buildItemKey($productId, $variantId);
+                            $detail->update(['is_selected' => (bool) ($availableMap[$key] ?? false)]);
+                        }
+                    });
+                }
+            }
+
+            return $this->getCart();
+        }
+
+        $selectionMap = $this->getSessionSelectionMap();
+        $raw = Session::get(self::SESSION_KEY, []);
+        $rawUpdated = false;
+
+        foreach (array_keys($cart) as $key) {
+            $nextSelected = $selected && (bool) ($availableMap[$key] ?? false);
+            $selectionMap[$key] = $nextSelected;
+
+            if (is_array($raw) && is_array($raw[$key] ?? null) && array_key_exists('is_selected', $raw[$key])) {
+                $raw[$key]['is_selected'] = $nextSelected;
+                $rawUpdated = true;
+            }
+        }
+
+        $this->putSessionSelectionMap($selectionMap);
+        if ($rawUpdated) {
+            Session::put(self::SESSION_KEY, $raw);
+        }
+
+        return $this->getCart();
     }
 
     /**
@@ -242,6 +422,43 @@ class CartService
     public function clearSession(): void
     {
         Session::forget(self::SESSION_KEY);
+        Session::forget(self::SESSION_SELECTION_KEY);
+    }
+
+    /**
+     * Xóa các sản phẩm đã đặt hàng khỏi giỏ Session, giữ lại các sản phẩm chưa chọn mua.
+     *
+     * @param  array<int, string>  $itemKeys
+     */
+    public function removeSessionItems(array $itemKeys): void
+    {
+        if ($itemKeys === []) {
+            return;
+        }
+
+        $raw = Session::get(self::SESSION_KEY, []);
+        if (! is_array($raw) || $raw === []) {
+            Session::forget(self::SESSION_KEY);
+            Session::forget(self::SESSION_SELECTION_KEY);
+
+            return;
+        }
+
+        $cart = $this->normalizeCart($raw);
+        $selectionMap = $this->getSessionSelectionMap();
+
+        foreach ($itemKeys as $itemKey) {
+            unset($cart[$itemKey], $selectionMap[$itemKey]);
+        }
+
+        if ($cart === []) {
+            $this->clearSession();
+
+            return;
+        }
+
+        Session::put(self::SESSION_KEY, $cart);
+        $this->putSessionSelectionMap($selectionMap);
     }
 
     /**
@@ -265,19 +482,58 @@ class CartService
     }
 
     /**
+     * Xóa các sản phẩm đã đặt hàng khỏi giỏ Database, giữ lại các sản phẩm chưa chọn mua.
+     *
+     * @param  array<int, string>  $itemKeys
+     */
+    public function removeDatabaseItems(array $itemKeys, ?int $accountId = null): void
+    {
+        $resolvedAccountId = $accountId ?? (Auth::check() ? (int) Auth::id() : null);
+
+        if ($itemKeys === [] || $resolvedAccountId === null || ! $this->hasDatabaseCartTables()) {
+            return;
+        }
+
+        $cartModel = GioHang::query()
+            ->where('tai_khoan_id', $resolvedAccountId)
+            ->first();
+
+        if (! $cartModel) {
+            return;
+        }
+
+        foreach ($itemKeys as $itemKey) {
+            $parsed = $this->parseItemKey((string) $itemKey);
+            if ($parsed === null) {
+                continue;
+            }
+
+            $query = ChiTietGioHang::query()->where('gio_hang_id', $cartModel->id);
+            if ($parsed['type'] === 'variant') {
+                $query->where('product_variant_id', $parsed['id']);
+            } else {
+                $query->where('san_pham_id', $parsed['id'])->whereNull('product_variant_id');
+            }
+            $query->delete();
+        }
+    }
+
+    /**
      * Gộp giỏ hàng Session (storefront_cart) vào Database khi khách đăng nhập thành công.
      */
     public function mergeSessionToAccount(int $accountId): void
     {
-        $sessionCart = $this->normalizeCart(Session::get(self::SESSION_KEY, []));
+        $rawSession = Session::get(self::SESSION_KEY, []);
+        $sessionSelection = $this->getSessionSelectionMap();
+        $sessionCart = $this->normalizeCart(is_array($rawSession) ? $rawSession : []);
 
         if ($sessionCart === [] || ! $this->hasDatabaseCartTables()) {
-            Session::forget(self::SESSION_KEY);
+            $this->clearSession();
 
             return;
         }
 
-        DB::transaction(function () use ($accountId, $sessionCart): void {
+        DB::transaction(function () use ($accountId, $sessionCart, $rawSession, $sessionSelection): void {
             $cartModel = GioHang::query()->firstOrCreate([
                 'tai_khoan_id' => $accountId,
             ]);
@@ -285,7 +541,7 @@ class CartService
             // Khóa các dòng chi tiết hiện có của giỏ hàng để tránh race condition khi gộp.
             $cartModel->chiTiets()->lockForUpdate()->get();
 
-            foreach ($sessionCart as $item) {
+            foreach ($sessionCart as $key => $item) {
                 $product = Product::query()
                     ->where('trang_thai', true)
                     ->find($item['product_id']);
@@ -332,17 +588,23 @@ class CartService
                         'so_luong' => $mergedQty,
                     ]);
                 } else {
-                    ChiTietGioHang::query()->create([
+                    $rawItem = is_array($rawSession[$key] ?? null) ? $rawSession[$key] : [];
+                    $isSelected = $this->resolveSessionItemSelected($key, $rawItem, $sessionSelection);
+                    $createData = [
                         'gio_hang_id' => $cartModel->id,
                         'san_pham_id' => $product->id,
                         'product_variant_id' => $variant?->id,
                         'so_luong' => $mergedQty,
-                    ]);
+                    ];
+                    if ($this->hasSelectedColumn()) {
+                        $createData['is_selected'] = $isSelected;
+                    }
+                    ChiTietGioHang::query()->create($createData);
                 }
             }
         });
 
-        Session::forget(self::SESSION_KEY);
+        $this->clearSession();
     }
 
     /**
@@ -365,14 +627,18 @@ class CartService
             'voucher' => null,
             'voucher_code' => null,
             'has_unavailable_items' => false,
+            'selected_count' => 0,
+            'selected_quantity' => 0,
+            'available_count' => 0,
+            'all_selected' => false,
         ];
     }
 
     /**
-     * Tạo dữ liệu hiển thị an toàn khi có dòng trong giỏ bị lỗi tồn kho hoặc ngừng kinh doanh,
-     * giúp người dùng vẫn mở được trang /cart để điều chỉnh hoặc xóa sản phẩm.
+     * Tạo dữ liệu hiển thị cho giỏ hàng (bao gồm đánh dấu lỗi tồn kho/ngừng bán,
+     * tự bỏ chọn các dòng lỗi và chỉ tính tổng tiền theo các sản phẩm được chọn mua).
      *
-     * @param  array<string, array{product_id: int, variant_id: ?int, quantity: int}>  $cart
+     * @param  array<string, array{product_id: int, variant_id: ?int, quantity: int, is_selected?: bool}>  $cart
      * @return array<string, mixed>
      */
     public function buildSafeDisplayQuote(array $cart): array
@@ -408,6 +674,9 @@ class CartService
         $grossTotal = 0;
         $promotionDiscount = 0;
         $hasUnavailableItems = false;
+        $selectedCount = 0;
+        $selectedQuantity = 0;
+        $availableCount = 0;
 
         foreach ($cart as $key => $item) {
             $product = $products->get($item['product_id']);
@@ -433,6 +702,7 @@ class CartService
                     'promotion' => null,
                     'is_unavailable' => true,
                     'stock_issue_message' => 'Sản phẩm đã ngừng kinh doanh',
+                    'is_selected' => false,
                 ];
 
                 continue;
@@ -445,8 +715,6 @@ class CartService
             $lineGross = $price['original_price'] * $quantity;
             $lineDiscount = $price['discount_amount'] * $quantity;
             $lineSubtotal = $price['sale_price'] * $quantity;
-            $grossTotal += $lineGross;
-            $promotionDiscount += $lineDiscount;
 
             $attributes = $variant?->attribute_values ?? [];
             if ($variant && $attributes === []) {
@@ -501,6 +769,20 @@ class CartService
 
             $hasUnavailableItems = $hasUnavailableItems || $isUnavailable;
 
+            // Tự động bỏ chọn các dòng đang lỗi tồn kho/ngừng bán khi tính toán và hiển thị.
+            $isSelected = $isUnavailable ? false : (bool) ($item['is_selected'] ?? true);
+
+            if (! $isUnavailable) {
+                $availableCount++;
+            }
+
+            if ($isSelected) {
+                $grossTotal += $lineGross;
+                $promotionDiscount += $lineDiscount;
+                $selectedCount++;
+                $selectedQuantity += $quantity;
+            }
+
             $lines[] = [
                 'cart_key' => $key,
                 'product' => $product,
@@ -518,6 +800,7 @@ class CartService
                 'promotion' => $price['promotion'],
                 'is_unavailable' => $isUnavailable,
                 'stock_issue_message' => $stockIssueMessage,
+                'is_selected' => $isSelected,
             ];
         }
 
@@ -539,13 +822,17 @@ class CartService
             'voucher' => null,
             'voucher_code' => null,
             'has_unavailable_items' => $hasUnavailableItems,
+            'selected_count' => $selectedCount,
+            'selected_quantity' => $selectedQuantity,
+            'available_count' => $availableCount,
+            'all_selected' => $availableCount > 0 && $selectedCount === $availableCount,
         ];
     }
 
     /**
-     * Trích xuất trạng thái tồn kho/hợp lệ của từng dòng trong giỏ hàng cho phản hồi AJAX.
+     * Trích xuất trạng thái tồn kho/hợp lệ và chọn mua của từng dòng trong giỏ hàng cho phản hồi AJAX.
      *
-     * @return array<string, array{is_unavailable: bool, stock_issue_message: ?string, available_stock: int}>
+     * @return array<string, array{is_unavailable: bool, stock_issue_message: ?string, available_stock: int, is_selected: bool}>
      */
     public function extractLineStates(array $quote): array
     {
@@ -561,10 +848,13 @@ class CartService
                     ? (int) $line['variant']->stock
                     : (int) ($line['product']?->so_luong_ton ?? 0));
 
+            $isUnavailable = (bool) ($line['is_unavailable'] ?? false);
+
             $states[$cartKey] = [
-                'is_unavailable' => (bool) ($line['is_unavailable'] ?? false),
+                'is_unavailable' => $isUnavailable,
                 'stock_issue_message' => $line['stock_issue_message'] ?? null,
                 'available_stock' => max(0, (int) $availableStock),
+                'is_selected' => $isUnavailable ? false : (bool) ($line['is_selected'] ?? true),
             ];
         }
 
@@ -574,7 +864,7 @@ class CartService
     /**
      * Chuẩn hóa mảng giỏ hàng theo key duy nhất cho mỗi biến thể hoặc sản phẩm.
      *
-     * @return array<string, array{product_id: int, variant_id: ?int, quantity: int}>
+     * @return array<string, array{product_id: int, variant_id: ?int, quantity: int, is_selected?: bool}>
      */
     public function normalizeCart(array $cart): array
     {
@@ -596,27 +886,41 @@ class CartService
             $variantId = ($variantId !== false && $variantId > 0) ? (int) $variantId : null;
             $key = $this->buildItemKey((int) $productId, $variantId);
 
-            $normalized[$key] = [
+            $entry = [
                 'product_id' => (int) $productId,
                 'variant_id' => $variantId,
                 'quantity' => (int) (($normalized[$key]['quantity'] ?? 0) + $quantity),
             ];
+
+            if (array_key_exists('is_selected', $item)) {
+                $entry['is_selected'] = (bool) $item['is_selected'];
+            }
+
+            $normalized[$key] = $entry;
         }
 
         return $normalized;
     }
 
     /**
-     * @return array<string, array{product_id: int, variant_id: ?int, quantity: int}>
+     * @return array<string, array{product_id: int, variant_id: ?int, quantity: int, is_selected: bool}>
      */
     private function getSessionCart(): array
     {
         $raw = Session::get(self::SESSION_KEY, []);
-        $normalized = $this->normalizeCart(is_array($raw) ? $raw : []);
+        $rawArray = is_array($raw) ? $raw : [];
+        $normalized = $this->normalizeCart($rawArray);
 
         if ($normalized !== $raw) {
             Session::put(self::SESSION_KEY, $normalized);
         }
+
+        $selectionMap = $this->getSessionSelectionMap();
+        foreach ($normalized as $key => &$item) {
+            $rawItem = is_array($rawArray[$key] ?? null) ? $rawArray[$key] : [];
+            $item['is_selected'] = $this->resolveSessionItemSelected($key, $rawItem, $selectionMap);
+        }
+        unset($item);
 
         return $normalized;
     }
@@ -625,9 +929,9 @@ class CartService
      * Khóa và đọc giỏ hàng Database của tài khoản trong transaction thanh toán
      * để tránh xử lý trùng đơn khi gửi nhiều yêu cầu đặt hàng đồng thời.
      *
-     * @return array<string, array{product_id: int, variant_id: ?int, quantity: int}>
+     * @return array<string, array{product_id: int, variant_id: ?int, quantity: int, is_selected: bool}>
      */
-    public function lockAndGetDatabaseCart(int $accountId): array
+    public function lockAndGetDatabaseCart(int $accountId, bool $onlySelected = false): array
     {
         if (! $this->hasDatabaseCartTables()) {
             return [];
@@ -648,11 +952,17 @@ class CartService
             ->lockForUpdate()
             ->get();
 
-        return $this->mapDatabaseDetailsToCart($details);
+        $items = $this->mapDatabaseDetailsToCart($details);
+
+        if ($onlySelected) {
+            return $this->getSelectedCart($items);
+        }
+
+        return $items;
     }
 
     /**
-     * @return array<string, array{product_id: int, variant_id: ?int, quantity: int}>
+     * @return array<string, array{product_id: int, variant_id: ?int, quantity: int, is_selected: bool}>
      */
     private function getDatabaseCart(int $accountId): array
     {
@@ -670,7 +980,7 @@ class CartService
 
     /**
      * @param  iterable<int, ChiTietGioHang>  $details
-     * @return array<string, array{product_id: int, variant_id: ?int, quantity: int}>
+     * @return array<string, array{product_id: int, variant_id: ?int, quantity: int, is_selected: bool}>
      */
     private function mapDatabaseDetailsToCart(iterable $details): array
     {
@@ -685,10 +995,15 @@ class CartService
             }
 
             $key = $this->buildItemKey($productId, $variantId);
+            $isSelected = $detail->is_selected === null ? true : (bool) $detail->is_selected;
+
             $items[$key] = [
                 'product_id' => $productId,
                 'variant_id' => $variantId,
                 'quantity' => (int) (($items[$key]['quantity'] ?? 0) + $quantity),
+                'is_selected' => isset($items[$key])
+                    ? ($items[$key]['is_selected'] || $isSelected)
+                    : $isSelected,
             ];
         }
 
@@ -859,5 +1174,61 @@ class CartService
     private function hasDatabaseCartTables(): bool
     {
         return Schema::hasTable('gio_hangs') && Schema::hasTable('chi_tiet_gio_hangs');
+    }
+
+    private function hasSelectedColumn(): bool
+    {
+        return Schema::hasTable('chi_tiet_gio_hangs') && Schema::hasColumn('chi_tiet_gio_hangs', 'is_selected');
+    }
+
+    /**
+     * @return array<string, bool>
+     */
+    private function getSessionSelectionMap(): array
+    {
+        $raw = Session::get(self::SESSION_SELECTION_KEY, []);
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $map = [];
+        foreach ($raw as $key => $selected) {
+            if (is_string($key) && $key !== '') {
+                $map[$key] = (bool) $selected;
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * @param  array<string, bool>  $selectionMap
+     */
+    private function putSessionSelectionMap(array $selectionMap): void
+    {
+        if ($selectionMap === []) {
+            Session::forget(self::SESSION_SELECTION_KEY);
+
+            return;
+        }
+
+        Session::put(self::SESSION_SELECTION_KEY, $selectionMap);
+    }
+
+    /**
+     * @param  array<string, mixed>  $rawItem
+     * @param  array<string, bool>  $selectionMap
+     */
+    private function resolveSessionItemSelected(string $key, array $rawItem, array $selectionMap): bool
+    {
+        if (array_key_exists($key, $selectionMap)) {
+            return (bool) $selectionMap[$key];
+        }
+
+        if (array_key_exists('is_selected', $rawItem)) {
+            return (bool) $rawItem['is_selected'];
+        }
+
+        return true;
     }
 }

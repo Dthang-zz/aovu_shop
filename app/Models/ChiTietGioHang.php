@@ -14,6 +14,11 @@ class ChiTietGioHang extends Model
         'san_pham_id',
         'product_variant_id',
         'so_luong',
+        'is_selected',
+    ];
+
+    protected $attributes = [
+        'is_selected' => true,
     ];
 
     protected function casts(): array
@@ -23,6 +28,7 @@ class ChiTietGioHang extends Model
             'san_pham_id' => 'integer',
             'product_variant_id' => 'integer',
             'so_luong' => 'integer',
+            'is_selected' => 'boolean',
         ];
     }
 

@@ -47,7 +47,10 @@
     @php
         $lines = $quote['lines'] ?? [];
         $hasItems = count($lines) > 0;
-        $allowCheckout = ($canCheckout ?? $hasItems) && ! ($quote['has_unavailable_items'] ?? false);
+        $selectedCount = (int) ($quote['selected_count'] ?? 0);
+        $availableCount = (int) ($quote['available_count'] ?? 0);
+        $allSelected = (bool) ($quote['all_selected'] ?? false);
+        $allowCheckout = ($canCheckout ?? ($selectedCount > 0)) && $selectedCount > 0;
         $recommendedProducts = $recommendedProducts ?? collect();
         $recommendedQuotes = $recommendedQuotes ?? [];
     @endphp
@@ -75,7 +78,14 @@
                 <table class="table mb-0">
                     <thead>
                         <tr>
-                            <th class="pl-3">Sản phẩm</th>
+                            <th class="pl-3" style="width:44px">
+                                <input type="checkbox" id="cart-select-all"
+                                    data-selection-url="{{ route('shop.cart.selection') }}"
+                                    aria-label="Chọn tất cả sản phẩm khả dụng"
+                                    @checked($allSelected && $availableCount > 0)
+                                    @disabled($availableCount === 0)>
+                            </th>
+                            <th>Sản phẩm</th>
                             <th>Đơn giá</th>
                             <th>Số lượng</th>
                             <th>Thành tiền</th>
@@ -90,6 +100,7 @@
                                 $product = $line['product'] ?? null;
                                 $productName = $line['product_name'] ?? $product?->ten_san_pham ?? 'Sản phẩm không còn tồn tại';
                                 $isUnavailable = (bool) ($line['is_unavailable'] ?? false);
+                                $isSelected = $isUnavailable ? false : (bool) ($line['is_selected'] ?? true);
                                 $stockIssueMessage = $line['stock_issue_message'] ?? null;
                                 $availableStock = (int) ($line['available_stock']
                                     ?? ($line['variant']
@@ -105,7 +116,17 @@
                             @endphp
 
                             <tr data-cart-key="{{ $cartKey }}" class="{{ $isUnavailable ? 'cart-item-unavailable' : '' }}">
-                                <td class="pl-3">
+                                <td class="pl-3 align-middle">
+                                    @if ($cartKey !== null)
+                                        <input type="checkbox" class="cart-item-checkbox"
+                                            data-cart-key="{{ $cartKey }}"
+                                            data-selection-url="{{ route('shop.cart.items.selection', $cartKey) }}"
+                                            aria-label="Chọn {{ $productName }}"
+                                            @checked($isSelected)
+                                            @disabled($isUnavailable)>
+                                    @endif
+                                </td>
+                                <td>
                                     <div class="d-flex align-items-start">
                                         @if ($product && $product->trang_thai)
                                             <a href="{{ route('shop.products.show', $product) }}" class="mr-3">
@@ -215,6 +236,10 @@
                 </a>
 
                 <div class="text-right">
+                    <div class="small text-muted mb-1">
+                        Đã chọn <strong id="cart-selected-count">{{ $selectedCount }}</strong> sản phẩm để thanh toán
+                    </div>
+
                     <div id="cart-promotion-row" class="{{ ($quote['promotion_discount'] ?? 0) > 0 ? '' : 'd-none' }}">
                         Khuyến mãi sản phẩm:
                         <span id="cart-promotion-discount" class="text-danger">
@@ -339,6 +364,8 @@
             const promoRow = document.getElementById('cart-promotion-row');
             const promoDiscount = document.getElementById('cart-promotion-discount');
             const subtotalEl = document.getElementById('cart-subtotal');
+            const selectedCountEl = document.getElementById('cart-selected-count');
+            const selectAllCheckbox = document.getElementById('cart-select-all');
             const checkoutBtn = document.getElementById('cart-checkout-btn');
             const headerBadge = document.getElementById('header-cart-count');
 
@@ -373,6 +400,18 @@
                     subtotalEl.textContent = formatMoney(data.subtotal);
                 }
 
+                if (selectedCountEl && typeof data.selected_count !== 'undefined') {
+                    selectedCountEl.textContent = String(Number(data.selected_count || 0));
+                }
+
+                if (selectAllCheckbox) {
+                    const availableCheckboxes = Array.from(document.querySelectorAll('.cart-item-checkbox')).filter((cb) => !cb.disabled);
+                    selectAllCheckbox.disabled = availableCheckboxes.length === 0;
+                    if (typeof data.all_selected !== 'undefined') {
+                        selectAllCheckbox.checked = availableCheckboxes.length > 0 && Boolean(data.all_selected);
+                    }
+                }
+
                 if (checkoutBtn && typeof data.can_checkout !== 'undefined') {
                     const enabled = Boolean(data.can_checkout);
                     checkoutBtn.classList.toggle('disabled', !enabled);
@@ -399,6 +438,12 @@
                     const unavailable = Boolean(state.is_unavailable);
                     row.classList.toggle('cart-item-unavailable', unavailable);
 
+                    const checkbox = row.querySelector('.cart-item-checkbox');
+                    if (checkbox) {
+                        checkbox.disabled = unavailable;
+                        checkbox.checked = !unavailable && Boolean(state.is_selected);
+                    }
+
                     const badge = row.querySelector('.cart-stock-issue-badge');
                     const badgeText = row.querySelector('.cart-stock-issue-text');
                     if (badge && badgeText) {
@@ -420,7 +465,71 @@
                         }
                     }
                 });
+
+                if (selectAllCheckbox) {
+                    const availableCheckboxes = Array.from(document.querySelectorAll('.cart-item-checkbox')).filter((cb) => !cb.disabled);
+                    selectAllCheckbox.disabled = availableCheckboxes.length === 0;
+                    selectAllCheckbox.checked = availableCheckboxes.length > 0 && availableCheckboxes.every((cb) => cb.checked);
+                }
             };
+
+            const sendSelectionUpdate = async (url, isSelected, checkbox, previousChecked) => {
+                if (!url) return;
+                if (checkbox) checkbox.disabled = true;
+
+                try {
+                    const response = await fetch(url, {
+                        method: 'PATCH',
+                        credentials: 'same-origin',
+                        headers: {
+                            'Accept': 'application/json',
+                            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                            'X-Requested-With': 'XMLHttpRequest',
+                            'X-CSRF-TOKEN': csrfToken
+                        },
+                        body: new URLSearchParams({ is_selected: isSelected ? '1' : '0' })
+                    });
+
+                    const data = await response.json();
+                    if (!response.ok || !data.success) {
+                        const firstError = data.errors ? Object.values(data.errors).flat()[0] : null;
+                        throw new Error(firstError || data.message || 'Không thể cập nhật lựa chọn sản phẩm.');
+                    }
+
+                    syncLineStates(data.line_states);
+                    updateSummary(data);
+                    if (data.cart_error) {
+                        setPageAlert('warning', data.cart_error);
+                    } else {
+                        setPageAlert(null, '');
+                    }
+                } catch (error) {
+                    if (checkbox) checkbox.checked = previousChecked;
+                    setPageAlert('danger', error.message || 'Không thể cập nhật lựa chọn sản phẩm.');
+                } finally {
+                    if (checkbox) {
+                        const row = checkbox.closest('tr');
+                        const rowUnavailable = row ? row.classList.contains('cart-item-unavailable') : false;
+                        checkbox.disabled = checkbox === selectAllCheckbox
+                            ? Array.from(document.querySelectorAll('.cart-item-checkbox')).filter((cb) => !cb.disabled).length === 0
+                            : rowUnavailable;
+                    }
+                }
+            };
+
+            document.querySelectorAll('.cart-item-checkbox').forEach((checkbox) => {
+                checkbox.addEventListener('change', () => {
+                    const previousChecked = !checkbox.checked;
+                    sendSelectionUpdate(checkbox.dataset.selectionUrl, checkbox.checked, checkbox, previousChecked);
+                });
+            });
+
+            if (selectAllCheckbox) {
+                selectAllCheckbox.addEventListener('change', () => {
+                    const previousChecked = !selectAllCheckbox.checked;
+                    sendSelectionUpdate(selectAllCheckbox.dataset.selectionUrl, selectAllCheckbox.checked, selectAllCheckbox, previousChecked);
+                });
+            }
 
             if (checkoutBtn) {
                 checkoutBtn.addEventListener('click', (event) => {

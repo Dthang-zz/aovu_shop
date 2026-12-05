@@ -208,13 +208,20 @@ class CheckoutService
                 ]);
             }
 
-            // Nếu đã đăng nhập, khóa và đọc lại giỏ hàng DB trong transaction để chống đặt trùng khi bấm đúp.
+            // Nếu đã đăng nhập, khóa và đọc lại các dòng đang chọn mua trong giỏ hàng DB để chống đặt trùng.
             $lockedCart = $cart;
             if (Auth::check() && Schema::hasTable('gio_hangs') && Schema::hasTable('chi_tiet_gio_hangs')) {
-                $lockedCart = $this->cartService()->lockAndGetDatabaseCart((int) Auth::id());
+                $lockedCart = $this->cartService()->lockAndGetDatabaseCart((int) Auth::id(), true);
                 if ($lockedCart === []) {
                     throw ValidationException::withMessages([
-                        'cart' => 'Giỏ hàng đang trống hoặc đơn hàng đã được xử lý.',
+                        'cart' => 'Vui lòng chọn ít nhất một sản phẩm để thanh toán hoặc đơn hàng đã được xử lý.',
+                    ]);
+                }
+            } else {
+                $lockedCart = $this->cartService()->getSelectedCart($cart);
+                if ($lockedCart === []) {
+                    throw ValidationException::withMessages([
+                        'cart' => 'Vui lòng chọn ít nhất một sản phẩm để thanh toán.',
                     ]);
                 }
             }
@@ -366,9 +373,11 @@ class CheckoutService
                 }
             }
 
-            // Xóa giỏ hàng trong DB cùng transaction với tạo đơn & trừ tồn kho.
+            $purchasedKeys = array_keys($lockedCart);
+
+            // Chỉ xóa các sản phẩm đã đặt hàng trong DB cùng transaction với tạo đơn & trừ tồn kho.
             if (Auth::check()) {
-                $this->cartService()->clearDatabaseCart((int) Auth::id());
+                $this->cartService()->removeDatabaseItems($purchasedKeys, (int) Auth::id());
             }
 
             return [
@@ -378,11 +387,15 @@ class CheckoutService
                 'total_discount' => $quote['total_discount'],
                 'total' => $quote['total'],
                 'payment_method' => $paymentMethod->ten_phuong_thuc,
+                'purchased_keys' => $purchasedKeys,
             ];
         });
 
-        // Chỉ xóa giỏ hàng Session sau khi transaction DB đã commit thành công.
-        $this->cartService()->clearSession();
+        $purchasedKeys = $confirmation['purchased_keys'] ?? [];
+        unset($confirmation['purchased_keys']);
+
+        // Chỉ xóa các sản phẩm đã đặt hàng khỏi Session sau khi transaction DB đã commit thành công.
+        $this->cartService()->removeSessionItems($purchasedKeys);
 
         return $confirmation;
     }

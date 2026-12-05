@@ -44,6 +44,8 @@ Route::get('/tin-tuc/{slug}', [NewsController::class, 'show'])->name('news.show'
 Route::post('/cart/items', [StorefrontController::class, 'addToCart'])->name('shop.cart.items.store');
 Route::get('/cart', [StorefrontController::class, 'cart'])->name('shop.cart');
 Route::patch('/cart/items/{item}', [StorefrontController::class, 'updateCart'])->name('shop.cart.items.update');
+Route::patch('/cart/items/{item}/selection', [StorefrontController::class, 'updateCartSelection'])->name('shop.cart.items.selection');
+Route::patch('/cart/selection', [StorefrontController::class, 'toggleCartSelectAll'])->name('shop.cart.selection');
 Route::delete('/cart/items/{item}', [StorefrontController::class, 'removeFromCart'])->name('shop.cart.items.destroy');
 Route::get('/checkout', [StorefrontController::class, 'checkout'])->name('shop.checkout');
 Route::post('/checkout/voucher', [StorefrontController::class, 'applyVoucher'])

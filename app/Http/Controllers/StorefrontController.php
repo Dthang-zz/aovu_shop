@@ -172,7 +172,7 @@ class StorefrontController extends Controller
             ]);
         }
 
-        [$quote, $canCheckout, $cartError] = $this->resolveCartQuoteForDisplay($cart, $cartService, $checkout);
+        [$quote, $canCheckout, $cartError] = $this->resolveCartQuoteForDisplay($cart, $cartService);
 
         $lineProducts = collect($quote['lines'] ?? [])->pluck('product')->filter();
         if ($lineProducts->isNotEmpty()) {
@@ -194,8 +194,7 @@ class StorefrontController extends Controller
     public function updateCart(
         Request $request,
         string $item,
-        CartService $cartService,
-        CheckoutService $checkout
+        CartService $cartService
     ): JsonResponse|RedirectResponse {
         try {
             $data = $request->validate([
@@ -233,7 +232,7 @@ class StorefrontController extends Controller
 
         if ($request->expectsJson()) {
             $cart = $cartService->getCart();
-            [$quote, $canCheckout, $cartError] = $this->resolveCartQuoteForDisplay($cart, $cartService, $checkout);
+            [$quote, $canCheckout, $cartError] = $this->resolveCartQuoteForDisplay($cart, $cartService);
             $updatedLine = collect($quote['lines'])->firstWhere('cart_key', $item);
 
             return response()->json([
@@ -248,8 +247,12 @@ class StorefrontController extends Controller
                 'gross_total' => (int) $quote['gross_total'],
                 'promotion_discount' => (int) $quote['promotion_discount'],
                 'subtotal' => (int) $quote['subtotal'],
+                'shipping_fee' => (int) $quote['shipping_fee'],
                 'total' => (int) $quote['total'],
                 'cart_count' => (int) $updated['cart_count'],
+                'selected_count' => (int) ($quote['selected_count'] ?? 0),
+                'selected_quantity' => (int) ($quote['selected_quantity'] ?? 0),
+                'all_selected' => (bool) ($quote['all_selected'] ?? false),
                 'can_checkout' => $canCheckout,
                 'cart_error' => $cartError ?? '',
                 'line_states' => $cartService->extractLineStates($quote),
@@ -260,13 +263,143 @@ class StorefrontController extends Controller
     }
 
     /**
+     * Chọn hoặc bỏ chọn mua cho một dòng sản phẩm trong giỏ hàng.
+     */
+    public function updateCartSelection(
+        Request $request,
+        string $item,
+        CartService $cartService
+    ): JsonResponse|RedirectResponse {
+        try {
+            $data = $request->validate([
+                'is_selected' => ['required', 'boolean'],
+            ], [
+                'is_selected.required' => 'Thiếu trạng thái chọn sản phẩm.',
+                'is_selected.boolean' => 'Trạng thái chọn sản phẩm không hợp lệ.',
+            ]);
+
+            $updated = $cartService->updateSelection($item, (bool) $data['is_selected']);
+        } catch (ValidationException $exception) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => (string) (collect($exception->errors())->flatten()->first() ?: 'Không thể chọn sản phẩm này.'),
+                    'errors' => $exception->errors(),
+                ], 422);
+            }
+
+            return redirect()
+                ->route('shop.cart')
+                ->with('error', (string) (collect($exception->errors())->flatten()->first() ?: 'Không thể chọn sản phẩm này.'));
+        }
+
+        if ($updated === null) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Sản phẩm không tồn tại trong giỏ hàng.',
+                ], 404);
+            }
+
+            abort(404);
+        }
+
+        if ($request->expectsJson()) {
+            $cart = $cartService->getCart();
+            [$quote, $canCheckout, $cartError] = $this->resolveCartQuoteForDisplay($cart, $cartService);
+
+            return response()->json([
+                'success' => true,
+                'message' => $updated['is_selected'] ? 'Đã chọn sản phẩm để thanh toán.' : 'Đã bỏ chọn sản phẩm.',
+                'cart_key' => $item,
+                'is_selected' => (bool) $updated['is_selected'],
+                'cart_count' => $cartService->count(),
+                'selected_count' => (int) ($quote['selected_count'] ?? 0),
+                'selected_quantity' => (int) ($quote['selected_quantity'] ?? 0),
+                'all_selected' => (bool) ($quote['all_selected'] ?? false),
+                'gross_total' => (int) $quote['gross_total'],
+                'promotion_discount' => (int) $quote['promotion_discount'],
+                'subtotal' => (int) $quote['subtotal'],
+                'shipping_fee' => (int) $quote['shipping_fee'],
+                'total' => (int) $quote['total'],
+                'can_checkout' => $canCheckout,
+                'cart_error' => $cartError ?? '',
+                'quote' => [
+                    'gross_total' => (int) $quote['gross_total'],
+                    'promotion_discount' => (int) $quote['promotion_discount'],
+                    'subtotal' => (int) $quote['subtotal'],
+                    'shipping_fee' => (int) $quote['shipping_fee'],
+                    'total' => (int) $quote['total'],
+                ],
+                'line_states' => $cartService->extractLineStates($quote),
+            ]);
+        }
+
+        return redirect()->route('shop.cart');
+    }
+
+    /**
+     * Chọn hoặc bỏ chọn tất cả sản phẩm hợp lệ trong giỏ hàng.
+     */
+    public function toggleCartSelectAll(
+        Request $request,
+        CartService $cartService
+    ): JsonResponse|RedirectResponse {
+        $data = $request->validate([
+            'is_selected' => ['required', 'boolean'],
+        ], [
+            'is_selected.required' => 'Thiếu trạng thái chọn tất cả.',
+            'is_selected.boolean' => 'Trạng thái chọn tất cả không hợp lệ.',
+        ]);
+
+        $selected = (bool) $data['is_selected'];
+        $cart = $cartService->toggleSelectAll($selected);
+
+        if ($request->expectsJson()) {
+            if ($cart === []) {
+                $quote = $cartService->emptyQuote();
+                $canCheckout = false;
+                $cartError = '';
+            } else {
+                [$quote, $canCheckout, $resolvedError] = $this->resolveCartQuoteForDisplay($cart, $cartService);
+                $cartError = $resolvedError ?? '';
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => $selected ? 'Đã chọn tất cả sản phẩm khả dụng.' : 'Đã bỏ chọn tất cả sản phẩm.',
+                'cart_count' => $cartService->count(),
+                'selected_count' => (int) ($quote['selected_count'] ?? 0),
+                'selected_quantity' => (int) ($quote['selected_quantity'] ?? 0),
+                'all_selected' => (bool) ($quote['all_selected'] ?? false),
+                'gross_total' => (int) $quote['gross_total'],
+                'promotion_discount' => (int) $quote['promotion_discount'],
+                'subtotal' => (int) $quote['subtotal'],
+                'shipping_fee' => (int) $quote['shipping_fee'],
+                'total' => (int) $quote['total'],
+                'can_checkout' => $canCheckout,
+                'cart_error' => $cartError,
+                'quote' => [
+                    'gross_total' => (int) $quote['gross_total'],
+                    'promotion_discount' => (int) $quote['promotion_discount'],
+                    'subtotal' => (int) $quote['subtotal'],
+                    'shipping_fee' => (int) $quote['shipping_fee'],
+                    'total' => (int) $quote['total'],
+                ],
+                'line_states' => $cartService->extractLineStates($quote),
+            ]);
+        }
+
+        return redirect()->route('shop.cart');
+    }
+
+    /**
      * Xóa sản phẩm khỏi giỏ hàng.
      */
     public function removeFromCart(
         Request $request,
         string $item,
-        CartService $cartService,
-        CheckoutService $checkout
+        CartService $cartService
     ): JsonResponse|RedirectResponse {
         if (! $cartService->removeItem($item)) {
             if ($request->expectsJson()) {
@@ -287,7 +420,7 @@ class StorefrontController extends Controller
             if ($cart === []) {
                 $quote = $cartService->emptyQuote();
             } else {
-                [$quote, $canCheckout, $resolvedError] = $this->resolveCartQuoteForDisplay($cart, $cartService, $checkout);
+                [$quote, $canCheckout, $resolvedError] = $this->resolveCartQuoteForDisplay($cart, $cartService);
                 $cartError = $resolvedError ?? '';
             }
 
@@ -297,9 +430,13 @@ class StorefrontController extends Controller
                 'cart_key' => $item,
                 'is_empty' => $cart === [],
                 'cart_count' => $cartService->count(),
+                'selected_count' => (int) ($quote['selected_count'] ?? 0),
+                'selected_quantity' => (int) ($quote['selected_quantity'] ?? 0),
+                'all_selected' => (bool) ($quote['all_selected'] ?? false),
                 'gross_total' => (int) $quote['gross_total'],
                 'promotion_discount' => (int) $quote['promotion_discount'],
                 'subtotal' => (int) $quote['subtotal'],
+                'shipping_fee' => (int) $quote['shipping_fee'],
                 'total' => (int) $quote['total'],
                 'can_checkout' => $canCheckout,
                 'cart_error' => $cartError,
@@ -313,27 +450,26 @@ class StorefrontController extends Controller
     }
 
     /**
-     * Tính quote hiển thị cho trang giỏ hàng, tự fallback sang dữ liệu an toàn nếu có sản phẩm lỗi tồn kho/ngừng bán.
+     * Tính quote hiển thị cho trang giỏ hàng theo các dòng đã chọn, đồng thời giữ và đánh dấu các dòng lỗi.
      *
-     * @param  array<string, array{product_id: int, variant_id: ?int, quantity: int}>  $cart
+     * @param  array<string, array{product_id: int, variant_id: ?int, quantity: int, is_selected?: bool}>  $cart
      * @return array{0: array<string, mixed>, 1: bool, 2: ?string}
      */
     private function resolveCartQuoteForDisplay(
         array $cart,
-        CartService $cartService,
-        CheckoutService $checkout
+        CartService $cartService
     ): array {
-        try {
-            $quote = $checkout->quote($cart);
-            $canCheckout = ! (bool) ($quote['has_unavailable_items'] ?? false);
+        $quote = $cartService->buildSafeDisplayQuote($cart);
+        $canCheckout = (int) ($quote['selected_count'] ?? 0) > 0;
+        $cartError = null;
 
-            return [$quote, $canCheckout, null];
-        } catch (ValidationException $exception) {
-            $cartError = (string) (collect($exception->errors())->flatten()->first() ?: 'Một số sản phẩm trong giỏ hàng cần được kiểm tra lại.');
-            $quote = $cartService->buildSafeDisplayQuote($cart);
-
-            return [$quote, false, $cartError];
+        if (! empty($quote['has_unavailable_items'])) {
+            $firstIssue = collect($quote['lines'] ?? [])
+                ->first(fn (array $line): bool => (bool) ($line['is_unavailable'] ?? false));
+            $cartError = (string) ($firstIssue['stock_issue_message'] ?? 'Một số sản phẩm trong giỏ hàng cần được kiểm tra lại.');
         }
+
+        return [$quote, $canCheckout, $cartError];
     }
 
     /**
@@ -410,6 +546,14 @@ class StorefrontController extends Controller
                 ->with('info', 'Giỏ hàng đang trống.');
         }
 
+        $selectedCart = $cartService->getSelectedCart($cart);
+
+        if ($selectedCart === []) {
+            return redirect()
+                ->route('shop.cart')
+                ->with('error', 'Vui lòng chọn ít nhất một sản phẩm để thanh toán.');
+        }
+
         // Chỉ lấy voucher tại bước thanh toán
         $queryVoucherCode = $request->query('voucher_code');
         $voucherCode = $queryVoucherCode ?? Session::get('checkout_voucher_code');
@@ -418,14 +562,14 @@ class StorefrontController extends Controller
             ? trim($voucherCode)
             : null;
 
-        // Tính tổng tiền và giảm giá voucher tại checkout
+        // Tính tổng tiền và giảm giá voucher tại checkout theo các sản phẩm đã chọn
         try {
-            $quote = $checkout->quote($cart, $voucherCode);
+            $quote = $checkout->quote($selectedCart, $voucherCode);
         } catch (ValidationException $exception) {
             if ($queryVoucherCode === null && Session::has('checkout_voucher_code') && array_key_exists('voucher_code', $exception->errors())) {
                 Session::forget('checkout_voucher_code');
                 $voucherCode = null;
-                $quote = $checkout->quote($cart, null);
+                $quote = $checkout->quote($selectedCart, null);
             } else {
                 throw $exception;
             }
@@ -524,11 +668,26 @@ class StorefrontController extends Controller
                 ->with('info', 'Giỏ hàng đang trống.');
         }
 
+        $selectedCart = $cartService->getSelectedCart($cart);
+
+        if ($selectedCart === []) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Vui lòng chọn ít nhất một sản phẩm để thanh toán.',
+                ], 422);
+            }
+
+            return redirect()
+                ->route('shop.cart')
+                ->with('error', 'Vui lòng chọn ít nhất một sản phẩm để thanh toán.');
+        }
+
         $voucherCode = Str::upper(trim($data['voucher_code']));
 
         // quote() kiểm tra trạng thái, thời hạn, lượt dùng, đơn tối thiểu
         // và tính lại tổng tiền trước khi lưu mã vào session.
-        $quote = $checkout->quote($cart, $voucherCode);
+        $quote = $checkout->quote($selectedCart, $voucherCode);
 
         if (empty($quote['voucher_code'])) {
             throw ValidationException::withMessages([
@@ -585,8 +744,23 @@ class StorefrontController extends Controller
                 ->with('info', 'Giỏ hàng đang trống.');
         }
 
+        $selectedCart = $cartService->getSelectedCart($cart);
+
+        if ($selectedCart === []) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Vui lòng chọn ít nhất một sản phẩm để thanh toán.',
+                ], 422);
+            }
+
+            return redirect()
+                ->route('shop.cart')
+                ->with('error', 'Vui lòng chọn ít nhất một sản phẩm để thanh toán.');
+        }
+
         // Tính lại tổng tiền không có voucher, vẫn giữ các khuyến mãi sản phẩm.
-        $quote = $checkout->quote($cart, null);
+        $quote = $checkout->quote($selectedCart, null);
 
         if ($request->expectsJson()) {
             return response()->json([
@@ -677,9 +851,18 @@ class StorefrontController extends Controller
                 ->with('info', 'Giỏ hàng đang trống.');
         }
 
+        $selectedCart = $cartService->getSelectedCart($cart);
+
+        if ($selectedCart === []) {
+            return redirect()
+                ->route('shop.cart')
+                ->with('error', 'Vui lòng chọn ít nhất một sản phẩm để thanh toán.')
+                ->withErrors(['cart' => 'Vui lòng chọn ít nhất một sản phẩm để thanh toán.']);
+        }
+
         $confirmation = $checkout->placeOrder(
             $customer,
-            $cart,
+            $selectedCart,
             $customer['voucher_code'] ?? null,
             (int) $customer['phuong_thuc_thanh_toan_id']
         );
