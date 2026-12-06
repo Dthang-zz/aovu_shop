@@ -2,10 +2,12 @@
 
 namespace App\Providers;
 
+use App\Models\Category;
 use App\Models\Product;
 use App\Models\ReturnRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
@@ -37,6 +39,48 @@ class AppServiceProvider extends ServiceProvider
                 'pendingOrderCount' => $pendingOrderCount,
                 'pendingReturnCount' => $pendingReturnCount,
                 'notificationCount' => $pendingOrderCount + $pendingReturnCount,
+            ]);
+        });
+
+        View::composer('layouts.storefront', function ($view): void {
+            $navCategories = collect();
+
+            if (Schema::hasTable('danh_mucs')) {
+                $hasProducts = Schema::hasTable('san_phams');
+                $categoryQuery = Category::query()
+                    ->whereNull('danh_muc_cha_id')
+                    ->where('trang_thai', true)
+                    ->with([
+                        'children' => function ($query) use ($hasProducts): void {
+                            $query->where('trang_thai', true)->orderBy('ten_danh_muc');
+                            if ($hasProducts) {
+                                $query->withCount(['products' => fn ($q) => $q->where('trang_thai', true)]);
+                            }
+                        },
+                    ])
+                    ->orderBy('ten_danh_muc');
+
+                if ($hasProducts) {
+                    $categoryQuery->withCount(['products' => fn ($q) => $q->where('trang_thai', true)]);
+                }
+
+                $navCategories = $categoryQuery->get();
+            }
+
+            $cart = Session::get('storefront_cart', []);
+            $cartItemCount = 0;
+            if (is_array($cart)) {
+                foreach ($cart as $item) {
+                    $qty = filter_var($item['quantity'] ?? 0, FILTER_VALIDATE_INT);
+                    if ($qty !== false && $qty > 0) {
+                        $cartItemCount += $qty;
+                    }
+                }
+            }
+
+            $view->with([
+                'navCategories' => $navCategories,
+                'cartItemCount' => $cartItemCount,
             ]);
         });
     }

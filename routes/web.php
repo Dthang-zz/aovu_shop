@@ -33,8 +33,7 @@ Route::middleware('auth')->group(function () {
     Route::put('/account/password', [AuthController::class, 'updatePassword'])->name('account.password.update');
 });
 
-Route::redirect('/', '/shop');
-
+Route::get('/', [StorefrontController::class, 'index'])->name('home');
 
 Route::get('/shop', [StorefrontController::class, 'index'])->name('shop.products.index');
 Route::get('/shop/{product}', [StorefrontController::class, 'show'])
