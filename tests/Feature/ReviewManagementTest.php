@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\ChucVu;
+use App\Models\TaiKhoan;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -16,36 +18,17 @@ class ReviewManagementTest extends TestCase
     {
         parent::setUp();
 
-        Schema::create('tai_khoans', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ho_ten')->nullable();
-            $table->string('email')->nullable();
-        });
-        Schema::create('don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ma_don_hang')->nullable();
-            $table->dateTime('ngay_dat')->nullable();
-            $table->decimal('tong_tien', 12, 0)->nullable();
-        });
-        Schema::create('chi_tiet_don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->unsignedInteger('don_hang_id')->nullable();
-            $table->string('ten_san_pham')->nullable();
-            $table->decimal('don_gia', 12, 0)->nullable();
-            $table->unsignedInteger('so_luong')->nullable();
-        });
-        Schema::create('danh_gias', function (Blueprint $table) {
-            $table->increments('id');
-            $table->unsignedInteger('san_pham_id')->nullable();
-            $table->unsignedInteger('tai_khoan_id')->nullable();
-            $table->unsignedInteger('chi_tiet_don_hang_id')->nullable();
-            $table->unsignedTinyInteger('so_sao')->nullable();
-            $table->text('noi_dung')->nullable();
-            $table->dateTime('ngay_dang')->nullable();
-            $table->unsignedTinyInteger('trang_thai')->nullable();
-            $table->text('hinh_anh')->nullable();
-            $table->text('phan_hoi')->nullable();
-        });
+        $adminRole = ChucVu::firstOrCreate(['ten_chuc_vu' => 'Admin']);
+        $admin = TaiKhoan::create([
+            'ho_ten' => 'Quản trị viên',
+            'email' => 'admin-review@example.test',
+            'mat_khau' => 'Password123!',
+            'chuc_vu_id' => $adminRole->id,
+            'trang_thai' => true,
+            'ngay_tao' => now(),
+        ]);
+
+        $this->actingAs($admin);
     }
 
     public function test_review_migration_adds_and_removes_review_fields(): void

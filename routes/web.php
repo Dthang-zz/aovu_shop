@@ -14,6 +14,8 @@ use App\Http\Controllers\Admin\ReviewController;
 use App\Http\Controllers\Admin\SupportChatController as AdminSupportChatController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\VoucherController;
+use App\Http\Controllers\AccountAddressController;
+use App\Http\Controllers\AccountOrderController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\NewsController;
 use App\Http\Controllers\StorefrontController;
@@ -32,6 +34,36 @@ Route::middleware('auth')->group(function () {
     Route::get('/account', [AuthController::class, 'profile'])->name('account.profile');
     Route::put('/account', [AuthController::class, 'updateProfile'])->name('account.profile.update');
     Route::put('/account/password', [AuthController::class, 'updatePassword'])->name('account.password.update');
+
+    Route::get('/account/addresses', [AccountAddressController::class, 'index'])->name('account.addresses.index');
+    Route::post('/account/addresses', [AccountAddressController::class, 'store'])->name('account.addresses.store');
+    Route::match(['put', 'patch'], '/account/addresses/{address}', [AccountAddressController::class, 'update'])
+        ->whereNumber('address')
+        ->name('account.addresses.update');
+    Route::delete('/account/addresses/{address}', [AccountAddressController::class, 'destroy'])
+        ->whereNumber('address')
+        ->name('account.addresses.destroy');
+    Route::match(['patch', 'post'], '/account/addresses/{address}/default', [AccountAddressController::class, 'setDefault'])
+        ->whereNumber('address')
+        ->name('account.addresses.default');
+
+    Route::get('/orders', [AccountOrderController::class, 'index'])->name('account.orders.index');
+    Route::get('/tai-khoan/don-hang', [AccountOrderController::class, 'index'])->name('account.orders.vn');
+    Route::get('/orders/{order}', [AccountOrderController::class, 'show'])
+        ->whereNumber('order')
+        ->name('account.orders.show');
+    Route::post('/orders/{order}/cancel', [AccountOrderController::class, 'cancel'])
+        ->whereNumber('order')
+        ->middleware('throttle:20,1')
+        ->name('account.orders.cancel');
+    Route::post('/orders/{order}/confirm-received', [AccountOrderController::class, 'confirmReceived'])
+        ->whereNumber('order')
+        ->middleware('throttle:20,1')
+        ->name('account.orders.confirm-received');
+    Route::post('/orders/{order}/reviews', [AccountOrderController::class, 'storeReview'])
+        ->whereNumber('order')
+        ->middleware('throttle:20,1')
+        ->name('account.orders.reviews.store');
 });
 
 Route::get('/', function () {
@@ -55,7 +87,6 @@ Route::get('/', function () {
 
 // Trang liên hệ AOVU Shop
 Route::view('/lien-he', 'client.contact')->name('contact');
-
 Route::get('/shop', [StorefrontController::class, 'index'])->name('shop.products.index');
 Route::get('/shop/{product}', [StorefrontController::class, 'show'])
     ->whereNumber('product')
@@ -65,8 +96,16 @@ Route::get('/tin-tuc/{slug}', [NewsController::class, 'show'])->name('news.show'
 Route::post('/cart/items', [StorefrontController::class, 'addToCart'])->name('shop.cart.items.store');
 Route::get('/cart', [StorefrontController::class, 'cart'])->name('shop.cart');
 Route::patch('/cart/items/{item}', [StorefrontController::class, 'updateCart'])->name('shop.cart.items.update');
+Route::patch('/cart/items/{item}/selection', [StorefrontController::class, 'updateCartSelection'])->name('shop.cart.items.selection');
+Route::patch('/cart/selection', [StorefrontController::class, 'toggleCartSelectAll'])->name('shop.cart.selection');
 Route::delete('/cart/items/{item}', [StorefrontController::class, 'removeFromCart'])->name('shop.cart.items.destroy');
 Route::get('/checkout', [StorefrontController::class, 'checkout'])->name('shop.checkout');
+Route::post('/checkout/shipping-fee', [StorefrontController::class, 'previewShippingFee'])
+    ->middleware('throttle:30,1')
+    ->name('shop.checkout.shipping-fee');
+Route::get('/checkout/ghn/locations', [StorefrontController::class, 'ghnLocations'])
+    ->middleware('throttle:60,1')
+    ->name('shop.checkout.ghn-locations');
 Route::post('/checkout/voucher', [StorefrontController::class, 'applyVoucher'])
     ->middleware('throttle:20,1')
     ->name('shop.checkout.voucher.apply');
@@ -74,6 +113,16 @@ Route::post('/checkout/voucher/remove', [StorefrontController::class, 'removeVou
     ->middleware('throttle:20,1')
     ->name('shop.checkout.voucher.remove');
 Route::post('/checkout', [StorefrontController::class, 'placeOrder'])->name('shop.checkout.store');
+Route::get('/checkout/vnpay/return', [StorefrontController::class, 'vnpayReturn'])
+    ->name('shop.checkout.vnpay.return');
+Route::get('/checkout/vnpay/ipn', [StorefrontController::class, 'vnpayIpn'])
+    ->name('shop.checkout.vnpay.ipn');
+Route::post('/checkout/vnpay/{orderCode}/retry', [StorefrontController::class, 'retryVnPay'])
+    ->middleware('throttle:15,1')
+    ->name('shop.checkout.vnpay.retry');
+Route::post('/checkout/vnpay/{orderCode}/cancel', [StorefrontController::class, 'cancelVnPay'])
+    ->middleware('throttle:15,1')
+    ->name('shop.checkout.vnpay.cancel');
 Route::get('/checkout/success', [StorefrontController::class, 'orderConfirmation'])->name('shop.checkout.success');
 
 Route::get('/support-chat', [SupportChatController::class, 'index'])
@@ -149,10 +198,27 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
         ->name('admin.orders.update');
 
     // Quản lý người dùng
+    Route::get('/admin/users/export', [UserController::class, 'export'])->name('admin.users.export');
+    Route::post('/admin/users/bulk-action', [UserController::class, 'bulkAction'])->name('admin.users.bulk-action');
     Route::resource('/admin/users', UserController::class)->names('admin.users');
     Route::patch('/admin/users/{user}/toggle-status', [UserController::class, 'toggleStatus'])
         ->whereNumber('user')
         ->name('admin.users.toggle-status');
+    Route::post('/admin/users/{user}/reset-password', [UserController::class, 'resetPassword'])
+        ->whereNumber('user')
+        ->name('admin.users.reset-password');
+    Route::post('/admin/users/{user}/admin-note', [UserController::class, 'updateAdminNote'])
+        ->whereNumber('user')
+        ->name('admin.users.admin-note');
+    Route::post('/admin/users/{user}/addresses', [UserController::class, 'storeAddress'])
+        ->whereNumber('user')
+        ->name('admin.users.addresses.store');
+    Route::delete('/admin/users/{user}/addresses/{address}', [UserController::class, 'destroyAddress'])
+        ->whereNumber(['user', 'address'])
+        ->name('admin.users.addresses.destroy');
+    Route::patch('/admin/users/{user}/addresses/{address}/default', [UserController::class, 'setDefaultAddress'])
+        ->whereNumber(['user', 'address'])
+        ->name('admin.users.addresses.default');
 
     // Khuyến mãi tự động
     Route::resource('/admin/promotions', PromotionController::class)->names('admin.promotions');

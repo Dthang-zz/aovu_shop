@@ -149,6 +149,16 @@ class Voucher extends Model
         ) . ' VNĐ';
     }
 
+    public function getGiaTriFormatAttribute(): string
+    {
+        return $this->formattedDiscount();
+    }
+
+    public function isValid(): bool
+    {
+        return $this->isRunning();
+    }
+
     public function isExpired(): bool
     {
         return $this->ngay_ket_thuc !== null

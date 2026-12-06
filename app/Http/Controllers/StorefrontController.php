@@ -3,13 +3,21 @@
 namespace App\Http\Controllers;
 
 use App\Models\Banner;
+use App\Models\DiaChi;
+use App\Models\Order;
 use App\Models\Product;
+use App\Services\AddressBookService;
+use App\Services\CartService;
 use App\Services\CheckoutService;
+use App\Services\GhnShippingService;
 use App\Services\PromotionPricingService;
+use App\Services\VnPayService;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Session;
@@ -100,46 +108,51 @@ class StorefrontController extends Controller
     /**
      * Thêm sản phẩm vào giỏ hàng.
      */
-    public function addToCart(Request $request): RedirectResponse
+    public function addToCart(Request $request, CartService $cartService): JsonResponse|RedirectResponse
     {
-        $data = $request->validate([
-            'product_id' => ['required', 'integer', 'exists:san_phams,id'],
-            'variant_id' => ['nullable', 'integer'],
-            'quantity' => ['required', 'integer', 'min:1', 'max:100'],
-        ]);
+        try {
+            $data = $request->validate([
+                'product_id' => ['required', 'integer', 'exists:san_phams,id'],
+                'variant_id' => ['nullable', 'integer'],
+                'quantity' => ['required', 'integer', 'min:1', 'max:100'],
+            ], [
+                'product_id.required' => 'Thiếu thông tin sản phẩm.',
+                'product_id.exists' => 'Sản phẩm không tồn tại.',
+                'quantity.required' => 'Vui lòng nhập số lượng.',
+                'quantity.integer' => 'Số lượng không hợp lệ.',
+                'quantity.min' => 'Số lượng phải lớn hơn 0.',
+                'quantity.max' => 'Mỗi lần thêm tối đa 100 sản phẩm.',
+            ]);
 
-        $product = Product::query()->where('trang_thai', true)->findOrFail($data['product_id']);
-        $availableVariants = $product->variants()->where('status', 'active')->exists();
-        $variant = null;
-        if ($availableVariants) {
-            if (empty($data['variant_id'])) {
-                throw ValidationException::withMessages(['variant_id' => 'Vui lòng chọn đầy đủ thuộc tính sản phẩm.']);
+            $variantId = isset($data['variant_id']) && $data['variant_id'] !== '' && $data['variant_id'] !== null
+                ? (int) $data['variant_id']
+                : null;
+
+            $result = $cartService->addItem(
+                (int) $data['product_id'],
+                $variantId,
+                (int) $data['quantity']
+            );
+        } catch (ValidationException $exception) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => (string) (collect($exception->errors())->flatten()->first() ?: 'Không thể thêm sản phẩm vào giỏ hàng.'),
+                    'errors' => $exception->errors(),
+                ], 422);
             }
-            $variant = $product->variants()->where('status', 'active')->find($data['variant_id']);
-            if (! $variant) {
-                throw ValidationException::withMessages(['variant_id' => 'Biến thể sản phẩm không hợp lệ hoặc đã ngừng kinh doanh.']);
-            }
-        } elseif (! empty($data['variant_id'])) {
-            throw ValidationException::withMessages(['variant_id' => 'Sản phẩm này không có biến thể hợp lệ.']);
+
+            throw $exception;
         }
 
-        $cart = $this->normalizeCart(Session::get('storefront_cart', []));
-        $key = $variant ? 'variant-'.$variant->id : 'product-'.$product->id;
-        $nextQuantity = (int) ($cart[$key]['quantity'] ?? 0) + (int) $data['quantity'];
-        $availableStock = $variant ? (int) $variant->stock : (int) $product->so_luong_ton;
-
-        if ($nextQuantity > $availableStock) {
-            return back()->withErrors([
-                'quantity' => 'Số lượng vượt quá tồn kho hiện tại của phân loại đã chọn.',
-            ])->withInput();
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Đã thêm sản phẩm vào giỏ hàng.',
+                'item' => $result,
+                'cart_count' => $result['cart_count'],
+            ]);
         }
-
-        $cart[$key] = [
-            'product_id' => $product->id,
-            'variant_id' => $variant?->id,
-            'quantity' => $nextQuantity,
-        ];
-        Session::put('storefront_cart', $cart);
 
         return redirect()->route('shop.cart')->with('success', 'Đã thêm sản phẩm vào giỏ hàng.');
     }
@@ -147,71 +160,295 @@ class StorefrontController extends Controller
     /**
      * Trang giỏ hàng.
      */
-    public function cart(CheckoutService $checkout): View|RedirectResponse
-    {
-        $cart = $this->normalizeCart(Session::get('storefront_cart', []));
-        Session::put('storefront_cart', $cart);
+    public function cart(
+        CartService $cartService,
+        CheckoutService $checkout,
+        PromotionPricingService $pricing
+    ): View {
+        $cart = $cartService->getCart();
+        $recommended = $this->recommendedProductsForCart($cart, $pricing);
 
         if ($cart === []) {
-            return redirect()
-                ->route('shop.products.index')
-                ->with('info', 'Giỏ hàng đang trống.');
+            return view('storefront.cart', [
+                'quote' => $cartService->emptyQuote(),
+                'cartError' => null,
+                'canCheckout' => false,
+                'recommendedProducts' => $recommended['products'],
+                'recommendedQuotes' => $recommended['quotes'],
+            ]);
+        }
+
+        [$quote, $canCheckout, $cartError] = $this->resolveCartQuoteForDisplay($cart, $cartService);
+
+        $lineProducts = collect($quote['lines'] ?? [])->pluck('product')->filter();
+        if ($lineProducts->isNotEmpty()) {
+            (new EloquentCollection($lineProducts->all()))->loadMissing('images');
         }
 
         return view('storefront.cart', [
-            'quote' => $checkout->quote($cart),
+            'quote' => $quote,
+            'cartError' => $cartError,
+            'canCheckout' => $canCheckout,
+            'recommendedProducts' => $recommended['products'],
+            'recommendedQuotes' => $recommended['quotes'],
         ]);
     }
 
     /**
      * Cập nhật số lượng trong giỏ hàng.
      */
-    public function updateCart(Request $request, string $item): RedirectResponse
-    {
-        $data = $request->validate([
-            'quantity' => ['required', 'integer', 'min:1', 'max:100'],
-        ]);
+    public function updateCart(
+        Request $request,
+        string $item,
+        CartService $cartService
+    ): JsonResponse|RedirectResponse {
+        try {
+            $data = $request->validate([
+                'quantity' => ['required', 'integer', 'min:1', 'max:100'],
+            ], [
+                'quantity.required' => 'Vui lòng nhập số lượng.',
+                'quantity.integer' => 'Số lượng không hợp lệ.',
+                'quantity.min' => 'Số lượng phải lớn hơn 0.',
+                'quantity.max' => 'Số lượng tối đa cho mỗi sản phẩm là 100.',
+            ]);
 
-        $cart = $this->normalizeCart(Session::get('storefront_cart', []));
-        if (! isset($cart[$item])) {
+            $updated = $cartService->updateItemQuantity($item, (int) $data['quantity']);
+        } catch (ValidationException $exception) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => (string) (collect($exception->errors())->flatten()->first() ?: 'Số lượng không hợp lệ.'),
+                    'errors' => $exception->errors(),
+                ], 422);
+            }
+
+            throw $exception;
+        }
+
+        if ($updated === null) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Sản phẩm không tồn tại trong giỏ hàng.',
+                ], 404);
+            }
+
             abort(404);
         }
 
-        $product = Product::query()->findOrFail($cart[$item]['product_id']);
-        $variant = ! empty($cart[$item]['variant_id'])
-            ? $product->variants()->where('status', 'active')->find($cart[$item]['variant_id'])
-            : null;
-        if (! empty($cart[$item]['variant_id']) && ! $variant) {
-            return back()->withErrors(['quantity' => 'Phân loại này hiện không còn kinh doanh.']);
-        }
-        $quantity = (int) $data['quantity'];
-        $availableStock = $variant ? (int) $variant->stock : (int) $product->so_luong_ton;
-        if ($quantity > $availableStock) {
-            return back()->withErrors([
-                'quantity' => 'Số lượng vượt quá tồn kho hiện tại của phân loại đã chọn.',
-            ])->withInput();
-        }
+        if ($request->expectsJson()) {
+            $cart = $cartService->getCart();
+            [$quote, $canCheckout, $cartError] = $this->resolveCartQuoteForDisplay($cart, $cartService);
+            $updatedLine = collect($quote['lines'])->firstWhere('cart_key', $item);
 
-        $cart[$item]['quantity'] = $quantity;
-        Session::put('storefront_cart', $cart);
+            return response()->json([
+                'success' => true,
+                'message' => 'Đã cập nhật giỏ hàng.',
+                'cart_key' => $item,
+                'quantity' => (int) ($updatedLine['quantity'] ?? $updated['quantity']),
+                'available_stock' => (int) $updated['available_stock'],
+                'unit_price' => (int) ($updatedLine['unit_price'] ?? 0),
+                'line_promotion_discount' => (int) ($updatedLine['promotion_discount'] ?? 0),
+                'line_total' => (int) ($updatedLine['line_total'] ?? 0),
+                'gross_total' => (int) $quote['gross_total'],
+                'promotion_discount' => (int) $quote['promotion_discount'],
+                'subtotal' => (int) $quote['subtotal'],
+                'shipping_fee' => (int) $quote['shipping_fee'],
+                'total' => (int) $quote['total'],
+                'cart_count' => (int) $updated['cart_count'],
+                'selected_count' => (int) ($quote['selected_count'] ?? 0),
+                'selected_quantity' => (int) ($quote['selected_quantity'] ?? 0),
+                'all_selected' => (bool) ($quote['all_selected'] ?? false),
+                'can_checkout' => $canCheckout,
+                'cart_error' => $cartError ?? '',
+                'line_states' => $cartService->extractLineStates($quote),
+            ]);
+        }
 
         return redirect()->route('shop.cart')->with('success', 'Đã cập nhật giỏ hàng.');
     }
 
     /**
-     * Xóa sản phẩm khỏi giỏ hàng.
+     * Chọn hoặc bỏ chọn mua cho một dòng sản phẩm trong giỏ hàng.
      */
-    public function removeFromCart(string $item): RedirectResponse
-    {
-        $cart = $this->normalizeCart(Session::get('storefront_cart', []));
+    public function updateCartSelection(
+        Request $request,
+        string $item,
+        CartService $cartService
+    ): JsonResponse|RedirectResponse {
+        try {
+            $data = $request->validate([
+                'is_selected' => ['required', 'boolean'],
+            ], [
+                'is_selected.required' => 'Thiếu trạng thái chọn sản phẩm.',
+                'is_selected.boolean' => 'Trạng thái chọn sản phẩm không hợp lệ.',
+            ]);
 
-        if (! isset($cart[$item])) {
+            $updated = $cartService->updateSelection($item, (bool) $data['is_selected']);
+        } catch (ValidationException $exception) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => (string) (collect($exception->errors())->flatten()->first() ?: 'Không thể chọn sản phẩm này.'),
+                    'errors' => $exception->errors(),
+                ], 422);
+            }
+
+            return redirect()
+                ->route('shop.cart')
+                ->with('error', (string) (collect($exception->errors())->flatten()->first() ?: 'Không thể chọn sản phẩm này.'));
+        }
+
+        if ($updated === null) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Sản phẩm không tồn tại trong giỏ hàng.',
+                ], 404);
+            }
+
             abort(404);
         }
 
-        unset($cart[$item]);
+        if ($request->expectsJson()) {
+            $cart = $cartService->getCart();
+            [$quote, $canCheckout, $cartError] = $this->resolveCartQuoteForDisplay($cart, $cartService);
 
-        Session::put('storefront_cart', $cart);
+            return response()->json([
+                'success' => true,
+                'message' => $updated['is_selected'] ? 'Đã chọn sản phẩm để thanh toán.' : 'Đã bỏ chọn sản phẩm.',
+                'cart_key' => $item,
+                'is_selected' => (bool) $updated['is_selected'],
+                'cart_count' => $cartService->count(),
+                'selected_count' => (int) ($quote['selected_count'] ?? 0),
+                'selected_quantity' => (int) ($quote['selected_quantity'] ?? 0),
+                'all_selected' => (bool) ($quote['all_selected'] ?? false),
+                'gross_total' => (int) $quote['gross_total'],
+                'promotion_discount' => (int) $quote['promotion_discount'],
+                'subtotal' => (int) $quote['subtotal'],
+                'shipping_fee' => (int) $quote['shipping_fee'],
+                'total' => (int) $quote['total'],
+                'can_checkout' => $canCheckout,
+                'cart_error' => $cartError ?? '',
+                'quote' => [
+                    'gross_total' => (int) $quote['gross_total'],
+                    'promotion_discount' => (int) $quote['promotion_discount'],
+                    'subtotal' => (int) $quote['subtotal'],
+                    'shipping_fee' => (int) $quote['shipping_fee'],
+                    'total' => (int) $quote['total'],
+                ],
+                'line_states' => $cartService->extractLineStates($quote),
+            ]);
+        }
+
+        return redirect()->route('shop.cart');
+    }
+
+    /**
+     * Chọn hoặc bỏ chọn tất cả sản phẩm hợp lệ trong giỏ hàng.
+     */
+    public function toggleCartSelectAll(
+        Request $request,
+        CartService $cartService
+    ): JsonResponse|RedirectResponse {
+        $data = $request->validate([
+            'is_selected' => ['required', 'boolean'],
+        ], [
+            'is_selected.required' => 'Thiếu trạng thái chọn tất cả.',
+            'is_selected.boolean' => 'Trạng thái chọn tất cả không hợp lệ.',
+        ]);
+
+        $selected = (bool) $data['is_selected'];
+        $cart = $cartService->toggleSelectAll($selected);
+
+        if ($request->expectsJson()) {
+            if ($cart === []) {
+                $quote = $cartService->emptyQuote();
+                $canCheckout = false;
+                $cartError = '';
+            } else {
+                [$quote, $canCheckout, $resolvedError] = $this->resolveCartQuoteForDisplay($cart, $cartService);
+                $cartError = $resolvedError ?? '';
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => $selected ? 'Đã chọn tất cả sản phẩm khả dụng.' : 'Đã bỏ chọn tất cả sản phẩm.',
+                'cart_count' => $cartService->count(),
+                'selected_count' => (int) ($quote['selected_count'] ?? 0),
+                'selected_quantity' => (int) ($quote['selected_quantity'] ?? 0),
+                'all_selected' => (bool) ($quote['all_selected'] ?? false),
+                'gross_total' => (int) $quote['gross_total'],
+                'promotion_discount' => (int) $quote['promotion_discount'],
+                'subtotal' => (int) $quote['subtotal'],
+                'shipping_fee' => (int) $quote['shipping_fee'],
+                'total' => (int) $quote['total'],
+                'can_checkout' => $canCheckout,
+                'cart_error' => $cartError,
+                'quote' => [
+                    'gross_total' => (int) $quote['gross_total'],
+                    'promotion_discount' => (int) $quote['promotion_discount'],
+                    'subtotal' => (int) $quote['subtotal'],
+                    'shipping_fee' => (int) $quote['shipping_fee'],
+                    'total' => (int) $quote['total'],
+                ],
+                'line_states' => $cartService->extractLineStates($quote),
+            ]);
+        }
+
+        return redirect()->route('shop.cart');
+    }
+
+    /**
+     * Xóa sản phẩm khỏi giỏ hàng.
+     */
+    public function removeFromCart(
+        Request $request,
+        string $item,
+        CartService $cartService
+    ): JsonResponse|RedirectResponse {
+        if (! $cartService->removeItem($item)) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Sản phẩm không tồn tại trong giỏ hàng.',
+                ], 404);
+            }
+
+            abort(404);
+        }
+
+        if ($request->expectsJson()) {
+            $cart = $cartService->getCart();
+            $cartError = '';
+            $canCheckout = false;
+
+            if ($cart === []) {
+                $quote = $cartService->emptyQuote();
+            } else {
+                [$quote, $canCheckout, $resolvedError] = $this->resolveCartQuoteForDisplay($cart, $cartService);
+                $cartError = $resolvedError ?? '';
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Đã xóa sản phẩm khỏi giỏ hàng.',
+                'cart_key' => $item,
+                'is_empty' => $cart === [],
+                'cart_count' => $cartService->count(),
+                'selected_count' => (int) ($quote['selected_count'] ?? 0),
+                'selected_quantity' => (int) ($quote['selected_quantity'] ?? 0),
+                'all_selected' => (bool) ($quote['all_selected'] ?? false),
+                'gross_total' => (int) $quote['gross_total'],
+                'promotion_discount' => (int) $quote['promotion_discount'],
+                'subtotal' => (int) $quote['subtotal'],
+                'shipping_fee' => (int) $quote['shipping_fee'],
+                'total' => (int) $quote['total'],
+                'can_checkout' => $canCheckout,
+                'cart_error' => $cartError,
+                'line_states' => $cartService->extractLineStates($quote),
+            ]);
+        }
 
         return redirect()
             ->route('shop.cart')
@@ -219,13 +456,97 @@ class StorefrontController extends Controller
     }
 
     /**
+     * Tính quote hiển thị cho trang giỏ hàng theo các dòng đã chọn, đồng thời giữ và đánh dấu các dòng lỗi.
+     *
+     * @param  array<string, array{product_id: int, variant_id: ?int, quantity: int, is_selected?: bool}>  $cart
+     * @return array{0: array<string, mixed>, 1: bool, 2: ?string}
+     */
+    private function resolveCartQuoteForDisplay(
+        array $cart,
+        CartService $cartService
+    ): array {
+        $quote = $cartService->buildSafeDisplayQuote($cart);
+        $canCheckout = (int) ($quote['selected_count'] ?? 0) > 0;
+        $cartError = null;
+
+        if (! empty($quote['has_unavailable_items'])) {
+            $firstIssue = collect($quote['lines'] ?? [])
+                ->first(fn (array $line): bool => (bool) ($line['is_unavailable'] ?? false));
+            $cartError = (string) ($firstIssue['stock_issue_message'] ?? 'Một số sản phẩm trong giỏ hàng cần được kiểm tra lại.');
+        }
+
+        return [$quote, $canCheckout, $cartError];
+    }
+
+    /**
+     * Lấy tối đa 4 sản phẩm gợi ý cùng danh mục với giỏ hàng (hoặc nổi bật/mới nhất khi giỏ trống).
+     *
+     * @param  array<string, array{product_id: int, variant_id: ?int, quantity: int}>  $cart
+     * @return array{products: EloquentCollection<int, Product>, quotes: array<int, array<string, mixed>>}
+     */
+    private function recommendedProductsForCart(array $cart, PromotionPricingService $pricing): array
+    {
+        $cartProductIds = collect($cart)
+            ->pluck('product_id')
+            ->map(fn ($id): int => (int) $id)
+            ->filter(fn (int $id): bool => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+
+        $categoryIds = $cartProductIds !== []
+            ? Product::query()
+                ->whereIn('id', $cartProductIds)
+                ->whereNotNull('danh_muc_id')
+                ->pluck('danh_muc_id')
+                ->map(fn ($id): int => (int) $id)
+                ->unique()
+                ->values()
+                ->all()
+            : [];
+
+        $query = Product::query()
+            ->with(['images'])
+            ->where('trang_thai', true)
+            ->when($cartProductIds !== [], fn ($q) => $q->whereNotIn('id', $cartProductIds))
+            ->where(function ($q): void {
+                $q->whereHas('variants', function ($variantQuery): void {
+                    $variantQuery->where('status', 'active')
+                        ->where('stock', '>', 0);
+                })->orWhere(function ($simpleQuery): void {
+                    $simpleQuery->whereDoesntHave('variants', function ($variantQuery): void {
+                        $variantQuery->where('status', 'active');
+                    })->where('so_luong_ton', '>', 0);
+                });
+            });
+
+        if ($categoryIds !== []) {
+            $query->whereIn('danh_muc_id', $categoryIds);
+        }
+
+        $products = $query
+            ->orderByDesc('noi_bat')
+            ->orderByDesc('id')
+            ->limit(4)
+            ->get();
+
+        return [
+            'products' => $products,
+            'quotes' => $pricing->quotes($products),
+        ];
+    }
+
+    /**
      * Trang thanh toán.
      */
     public function checkout(
         Request $request,
-        CheckoutService $checkout
+        CartService $cartService,
+        CheckoutService $checkout,
+        GhnShippingService $ghnShipping,
+        AddressBookService $addressBook
     ): View|RedirectResponse {
-        $cart = $this->normalizeCart(Session::get('storefront_cart', []));
+        $cart = $cartService->getCart();
 
         if ($cart === []) {
             return redirect()
@@ -233,18 +554,40 @@ class StorefrontController extends Controller
                 ->with('info', 'Giỏ hàng đang trống.');
         }
 
+        $selectedCart = $cartService->getSelectedCart($cart);
+
+        if ($selectedCart === []) {
+            return redirect()
+                ->route('shop.cart')
+                ->with('error', 'Vui lòng chọn ít nhất một sản phẩm để thanh toán.');
+        }
+
+        $savedAddresses = auth()->check()
+            ? $addressBook->listForAccount((int) auth()->id())
+            : new EloquentCollection();
+        $selectedSavedAddress = $this->resolveSelectedSavedAddress($request, $savedAddresses);
+        $shippingDestination = $this->resolveCheckoutShippingDestination($request, false, $selectedSavedAddress);
+
         // Chỉ lấy voucher tại bước thanh toán
-        $voucherCode = $request->query(
-            'voucher_code',
-            Session::get('checkout_voucher_code')
-        );
+        $queryVoucherCode = $request->query('voucher_code');
+        $voucherCode = $queryVoucherCode ?? Session::get('checkout_voucher_code');
 
         $voucherCode = is_string($voucherCode)
             ? trim($voucherCode)
             : null;
 
-        // Tính tổng tiền và giảm giá voucher tại checkout
-        $quote = $checkout->quote($cart, $voucherCode);
+        // Tính tổng tiền, giảm giá voucher và phí ship tại checkout theo các sản phẩm đã chọn
+        try {
+            $quote = $checkout->quote($selectedCart, $voucherCode, false, $shippingDestination);
+        } catch (ValidationException $exception) {
+            if ($queryVoucherCode === null && Session::has('checkout_voucher_code') && array_key_exists('voucher_code', $exception->errors())) {
+                Session::forget('checkout_voucher_code');
+                $voucherCode = null;
+                $quote = $checkout->quote($selectedCart, null, false, $shippingDestination);
+            } else {
+                throw $exception;
+            }
+        }
 
         // Lưu mã voucher hợp lệ trong session checkout
         if ($quote['voucher_code'] !== null) {
@@ -256,18 +599,180 @@ class StorefrontController extends Controller
             $voucherCode = $quote['voucher_code'];
         }
 
+        $customer = $this->prefillAuthenticatedCustomer($selectedSavedAddress);
+
         $paymentMethods = DB::table('phuong_thuc_thanh_toans')
             ->where('trang_thai', true)
             ->orderBy('id')
             ->get();
 
+        $ghnConfigured = $ghnShipping->isConfigured();
+        $ghnProvinces = $ghnConfigured ? $ghnShipping->getProvinces() : [];
+        $selectedProvinceId = (int) ($shippingDestination['to_province_id'] ?? 0);
+        $selectedDistrictId = (int) ($shippingDestination['to_district_id'] ?? 0);
+        $ghnDistricts = ($ghnConfigured && $selectedProvinceId > 0) ? $ghnShipping->getDistricts($selectedProvinceId) : [];
+        $ghnWards = ($ghnConfigured && $selectedDistrictId > 0) ? $ghnShipping->getWards($selectedDistrictId) : [];
+
         return view('storefront.checkout', [
             'quote' => $quote,
-            'customer' => [],
+            'customer' => $customer,
+            'savedAddresses' => $savedAddresses,
+            'selectedSavedAddress' => $selectedSavedAddress,
             'paymentMethods' => $paymentMethods,
             'voucherCode' => $voucherCode,
             'bankTransfer' => config('aovu_payment.bank_transfer'),
+            'shippingDestination' => $shippingDestination,
+            'ghnConfigured' => $ghnConfigured,
+            'ghnProvinces' => $ghnProvinces,
+            'ghnDistricts' => $ghnDistricts,
+            'ghnWards' => $ghnWards,
         ]);
+    }
+
+    /**
+     * API AJAX tính trước phí vận chuyển (GHN hoặc biểu phí fallback) khi khách đổi khu vực nhận hàng.
+     */
+    public function previewShippingFee(
+        Request $request,
+        CartService $cartService,
+        CheckoutService $checkout
+    ): JsonResponse {
+        $data = $request->validate([
+            'to_province_id' => ['nullable', 'integer', 'min:1'],
+            'to_district_id' => ['nullable', 'integer', 'min:1'],
+            'to_ward_code' => ['nullable', 'string', 'max:30'],
+            'voucher_code' => ['nullable', 'string', 'max:50'],
+        ]);
+
+        $shippingDestination = [
+            'to_province_id' => isset($data['to_province_id']) ? (int) $data['to_province_id'] : null,
+            'to_district_id' => isset($data['to_district_id']) ? (int) $data['to_district_id'] : null,
+            'to_ward_code' => isset($data['to_ward_code']) ? trim((string) $data['to_ward_code']) : null,
+        ];
+        Session::put('checkout_shipping_address', $shippingDestination);
+
+        $cart = $cartService->getCart();
+        if ($cart === []) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Giỏ hàng đang trống.',
+            ], 422);
+        }
+
+        $selectedCart = $cartService->getSelectedCart($cart);
+        if ($selectedCart === []) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Vui lòng chọn ít nhất một sản phẩm để thanh toán.',
+            ], 422);
+        }
+
+        $voucherCode = $data['voucher_code'] ?? Session::get('checkout_voucher_code');
+        $voucherCode = is_string($voucherCode) && trim($voucherCode) !== '' ? trim($voucherCode) : null;
+
+        try {
+            $quote = $checkout->quote($selectedCart, $voucherCode, false, $shippingDestination);
+        } catch (ValidationException $exception) {
+            if (array_key_exists('voucher_code', $exception->errors())) {
+                $quote = $checkout->quote($selectedCart, null, false, $shippingDestination);
+            } else {
+                throw $exception;
+            }
+        }
+
+        return response()->json($this->formatCheckoutSummaryPayload(
+            $quote,
+            (string) ($quote['shipping_note'] ?? 'Đã cập nhật phí vận chuyển.')
+        ));
+    }
+
+    /**
+     * Proxy nhẹ lấy Tỉnh/Quận/Phường từ GHN Master Data để không lộ token ở trình duyệt.
+     */
+    public function ghnLocations(Request $request, GhnShippingService $ghnShipping): JsonResponse
+    {
+        $data = $request->validate([
+            'type' => ['required', 'string', 'in:provinces,districts,wards'],
+            'province_id' => ['nullable', 'integer', 'min:1'],
+            'district_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $items = match ($data['type']) {
+            'provinces' => $ghnShipping->getProvinces(),
+            'districts' => isset($data['province_id']) ? $ghnShipping->getDistricts((int) $data['province_id']) : [],
+            'wards' => isset($data['district_id']) ? $ghnShipping->getWards((int) $data['district_id']) : [],
+        };
+
+        return response()->json([
+            'success' => true,
+            'configured' => $ghnShipping->isConfigured(),
+            'items' => $items,
+        ]);
+    }
+
+    /**
+     * Lấy thông tin tài khoản đang đăng nhập để điền sẵn vào form đặt hàng.
+     *
+     * @return array<string, string>
+     */
+    private function prefillAuthenticatedCustomer(?DiaChi $selectedAddress = null): array
+    {
+        if (! auth()->check()) {
+            return [];
+        }
+
+        /** @var \App\Models\TaiKhoan $account */
+        $account = auth()->user();
+        $defaultAddress = $selectedAddress;
+
+        if ($defaultAddress === null && Schema::hasTable('dia_chis')) {
+            $defaultAddress = app(AddressBookService::class)->getDefaultOrLatestForAccount((int) $account->getKey());
+        }
+
+        $addressText = $defaultAddress?->dia_chi_day_du;
+        if (! is_string($addressText) || trim($addressText) === '') {
+            $addressText = (string) ($defaultAddress?->dia_chi_chi_tiet ?? $account->dia_chi ?? '');
+        }
+
+        return [
+            'ten_nguoi_nhan' => filled($defaultAddress?->ten_nguoi_nhan)
+                ? (string) $defaultAddress->ten_nguoi_nhan
+                : (string) ($account->ho_ten ?? ''),
+            'email_nguoi_nhan' => (string) ($account->email ?? ''),
+            'sdt_nguoi_nhan' => filled($defaultAddress?->sdt_nguoi_nhan)
+                ? (string) $defaultAddress->sdt_nguoi_nhan
+                : (string) ($account->so_dien_thoai ?? ''),
+            'dia_chi_nguoi_nhan' => $addressText,
+            'dia_chi_chi_tiet' => (string) ($defaultAddress?->dia_chi_chi_tiet ?? ''),
+            'tinh_thanh' => (string) ($defaultAddress?->tinh_thanh ?? ''),
+            'quan_huyen' => (string) ($defaultAddress?->quan_huyen ?? ''),
+            'phuong_xa' => (string) ($defaultAddress?->phuong_xa ?? ''),
+        ];
+    }
+
+    /**
+     * @param  EloquentCollection<int, DiaChi>  $savedAddresses
+     */
+    private function resolveSelectedSavedAddress(Request $request, EloquentCollection $savedAddresses): ?DiaChi
+    {
+        if ($savedAddresses->isEmpty()) {
+            return null;
+        }
+
+        $requestedId = filter_var(
+            $request->input('saved_address_id', $request->old('saved_address_id')),
+            FILTER_VALIDATE_INT
+        );
+
+        if ($requestedId !== false && $requestedId > 0) {
+            $matched = $savedAddresses->firstWhere('id', (int) $requestedId);
+            if ($matched !== null) {
+                return $matched;
+            }
+        }
+
+        return $savedAddresses->first(fn (DiaChi $addr): bool => $addr->isDefaultAddress())
+            ?? $savedAddresses->first();
     }
 
     /**
@@ -275,6 +780,7 @@ class StorefrontController extends Controller
      */
     public function applyVoucher(
         Request $request,
+        CartService $cartService,
         CheckoutService $checkout
     ): JsonResponse|RedirectResponse {
         $data = $request->validate([
@@ -284,7 +790,7 @@ class StorefrontController extends Controller
             'voucher_code.max' => 'Mã giảm giá không được vượt quá 50 ký tự.',
         ]);
 
-        $cart = $this->normalizeCart(Session::get('storefront_cart', []));
+        $cart = $cartService->getCart();
 
         if ($cart === []) {
             if ($request->expectsJson()) {
@@ -299,11 +805,27 @@ class StorefrontController extends Controller
                 ->with('info', 'Giỏ hàng đang trống.');
         }
 
+        $selectedCart = $cartService->getSelectedCart($cart);
+
+        if ($selectedCart === []) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Vui lòng chọn ít nhất một sản phẩm để thanh toán.',
+                ], 422);
+            }
+
+            return redirect()
+                ->route('shop.cart')
+                ->with('error', 'Vui lòng chọn ít nhất một sản phẩm để thanh toán.');
+        }
+
         $voucherCode = Str::upper(trim($data['voucher_code']));
+        $shippingDestination = $this->resolveCheckoutShippingDestination($request, true);
 
         // quote() kiểm tra trạng thái, thời hạn, lượt dùng, đơn tối thiểu
         // và tính lại tổng tiền trước khi lưu mã vào session.
-        $quote = $checkout->quote($cart, $voucherCode);
+        $quote = $checkout->quote($selectedCart, $voucherCode, false, $shippingDestination);
 
         if (empty($quote['voucher_code'])) {
             throw ValidationException::withMessages([
@@ -316,15 +838,10 @@ class StorefrontController extends Controller
         // AJAX: chỉ trả dữ liệu giảm giá để checkout cập nhật tại chỗ,
         // không redirect và không làm mất thông tin người nhận đang nhập.
         if ($request->expectsJson()) {
-            return response()->json([
-                'success' => true,
-                'message' => 'Áp dụng mã giảm giá thành công.',
-                'voucher_code' => $quote['voucher_code'],
-                'gross_total' => (int) $quote['gross_total'],
-                'promotion_discount' => (int) $quote['promotion_discount'],
-                'voucher_discount' => (int) $quote['voucher_discount'],
-                'total' => (int) $quote['total'],
-            ]);
+            return response()->json($this->formatCheckoutSummaryPayload(
+                $quote,
+                'Áp dụng mã giảm giá thành công.'
+            ));
         }
 
         return redirect()
@@ -337,11 +854,12 @@ class StorefrontController extends Controller
      */
     public function removeVoucher(
         Request $request,
+        CartService $cartService,
         CheckoutService $checkout
     ): JsonResponse|RedirectResponse {
         Session::forget('checkout_voucher_code');
 
-        $cart = $this->normalizeCart(Session::get('storefront_cart', []));
+        $cart = $cartService->getCart();
 
         if ($cart === []) {
             if ($request->expectsJson()) {
@@ -356,19 +874,31 @@ class StorefrontController extends Controller
                 ->with('info', 'Giỏ hàng đang trống.');
         }
 
+        $selectedCart = $cartService->getSelectedCart($cart);
+
+        if ($selectedCart === []) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Vui lòng chọn ít nhất một sản phẩm để thanh toán.',
+                ], 422);
+            }
+
+            return redirect()
+                ->route('shop.cart')
+                ->with('error', 'Vui lòng chọn ít nhất một sản phẩm để thanh toán.');
+        }
+
+        $shippingDestination = $this->resolveCheckoutShippingDestination($request, true);
+
         // Tính lại tổng tiền không có voucher, vẫn giữ các khuyến mãi sản phẩm.
-        $quote = $checkout->quote($cart, null);
+        $quote = $checkout->quote($selectedCart, null, false, $shippingDestination);
 
         if ($request->expectsJson()) {
-            return response()->json([
-                'success' => true,
-                'message' => 'Đã gỡ mã giảm giá.',
-                'voucher_code' => null,
-                'gross_total' => (int) $quote['gross_total'],
-                'promotion_discount' => (int) $quote['promotion_discount'],
-                'voucher_discount' => (int) $quote['voucher_discount'],
-                'total' => (int) $quote['total'],
-            ]);
+            return response()->json($this->formatCheckoutSummaryPayload(
+                $quote,
+                'Đã gỡ mã giảm giá.'
+            ));
         }
 
         return redirect()
@@ -381,7 +911,10 @@ class StorefrontController extends Controller
      */
     public function placeOrder(
         Request $request,
-        CheckoutService $checkout
+        CartService $cartService,
+        CheckoutService $checkout,
+        AddressBookService $addressBook,
+        VnPayService $vnPayService
     ): RedirectResponse {
         $customer = $request->validate([
             'ten_nguoi_nhan' => [
@@ -404,6 +937,26 @@ class StorefrontController extends Controller
                 'string',
                 'max:255',
             ],
+            'dia_chi_chi_tiet' => [
+                'nullable',
+                'string',
+                'max:255',
+            ],
+            'tinh_thanh' => [
+                'nullable',
+                'string',
+                'max:100',
+            ],
+            'quan_huyen' => [
+                'nullable',
+                'string',
+                'max:100',
+            ],
+            'phuong_xa' => [
+                'nullable',
+                'string',
+                'max:100',
+            ],
             'ghi_chu' => [
                 'nullable',
                 'string',
@@ -414,12 +967,56 @@ class StorefrontController extends Controller
                 'string',
                 'max:50',
             ],
+            'saved_address_id' => [
+                'nullable',
+                'integer',
+                'min:1',
+            ],
+            'save_address' => [
+                'nullable',
+                'boolean',
+            ],
+            'save_address_default' => [
+                'nullable',
+                'boolean',
+            ],
+            'is_default' => [
+                'nullable',
+                'boolean',
+            ],
+            'to_province_id' => [
+                'nullable',
+                'integer',
+                'min:1',
+            ],
+            'to_district_id' => [
+                'nullable',
+                'integer',
+                'min:1',
+            ],
+            'to_ward_code' => [
+                'nullable',
+                'string',
+                'max:30',
+            ],
             'phuong_thuc_thanh_toan_id' => [
                 'required',
                 'integer',
                 'exists:phuong_thuc_thanh_toans,id',
             ],
         ]);
+
+        if (auth()->check() && ! empty($customer['saved_address_id'])) {
+            $savedAddress = $addressBook->findForAccount((int) auth()->id(), (int) $customer['saved_address_id']);
+            if ($savedAddress !== null) {
+                $customer['to_province_id'] ??= $savedAddress->to_province_id;
+                $customer['to_district_id'] ??= $savedAddress->to_district_id;
+                $customer['to_ward_code'] ??= $savedAddress->to_ward_code;
+            }
+        }
+
+        $customer['save_address'] = $request->boolean('save_address');
+        $customer['save_address_default'] = $request->boolean('save_address_default') || $request->boolean('is_default');
 
         $paymentMethod = DB::table('phuong_thuc_thanh_toans')
             ->where(
@@ -436,7 +1033,17 @@ class StorefrontController extends Controller
             ]);
         }
 
-        $cart = $this->normalizeCart(Session::get('storefront_cart', []));
+        $paymentMethodCode = Str::upper(trim((string) ($paymentMethod->ma_phuong_thuc ?? '')));
+        $paymentMethodName = Str::lower((string) ($paymentMethod->ten_phuong_thuc ?? ''));
+        $isVnPay = $paymentMethodCode === 'VNPAY' || Str::contains($paymentMethodName, 'vnpay');
+
+        if ($isVnPay && ! $vnPayService->isConfigured()) {
+            throw ValidationException::withMessages([
+                'phuong_thuc_thanh_toan_id' => 'Cổng thanh toán VNPay hiện chưa được cấu hình.',
+            ]);
+        }
+
+        $cart = $cartService->getCart();
 
         if ($cart === []) {
             return redirect()
@@ -444,15 +1051,38 @@ class StorefrontController extends Controller
                 ->with('info', 'Giỏ hàng đang trống.');
         }
 
+        $selectedCart = $cartService->getSelectedCart($cart);
+
+        if ($selectedCart === []) {
+            return redirect()
+                ->route('shop.cart')
+                ->with('error', 'Vui lòng chọn ít nhất một sản phẩm để thanh toán.')
+                ->withErrors(['cart' => 'Vui lòng chọn ít nhất một sản phẩm để thanh toán.']);
+        }
+
         $confirmation = $checkout->placeOrder(
             $customer,
-            $cart,
+            $selectedCart,
             $customer['voucher_code'] ?? null,
             (int) $customer['phuong_thuc_thanh_toan_id']
         );
 
+        Session::forget('checkout_voucher_code');
+        Session::forget('checkout_shipping_address');
+
+        if ($isVnPay) {
+            Session::put('pending_vnpay_order_code', $confirmation['order_code']);
+
+            $paymentUrl = $vnPayService->createPaymentUrl(
+                (string) $confirmation['order_code'],
+                (int) $confirmation['total'],
+                (string) ($request->ip() ?: '127.0.0.1')
+            );
+
+            return redirect()->away($paymentUrl);
+        }
+
         // Nếu khách chọn chuyển khoản, tạo QR VietQR theo đúng mã đơn và số tiền.
-        $paymentMethodName = Str::lower((string) ($paymentMethod->ten_phuong_thuc ?? ''));
         $isBankTransfer = Str::contains($paymentMethodName, [
             'chuyển khoản',
             'ngân hàng',
@@ -490,11 +1120,6 @@ class StorefrontController extends Controller
             $confirmation['payment_status_label'] = 'Chưa thanh toán';
         }
 
-        Session::forget([
-            'storefront_cart',
-            'checkout_voucher_code',
-        ]);
-
         Session::put(
             'last_order_confirmation',
             $confirmation
@@ -503,6 +1128,145 @@ class StorefrontController extends Controller
         return redirect()
             ->route('shop.checkout.success')
             ->with('success', 'Đơn hàng của bạn đã được ghi nhận.');
+    }
+
+    /**
+     * Callback trình duyệt khách quay về từ cổng VNPay (Return URL).
+     */
+    public function vnpayReturn(
+        Request $request,
+        CheckoutService $checkout,
+        VnPayService $vnPayService
+    ): View|RedirectResponse|JsonResponse|Response {
+        $result = $checkout->handleVnPayCallback($request->query(), $vnPayService);
+        $status = (string) ($result['status'] ?? 'invalid_signature');
+        $order = $result['order'] ?? null;
+
+        if (in_array($status, ['paid', 'already_paid'], true) && $order !== null) {
+            Session::forget('pending_vnpay_order_code');
+            Session::put('last_order_confirmation', [
+                'order_code' => (string) $order->ma_don_hang,
+                'subtotal' => max(0, (int) ($order->tien_hang ?? 0) - (int) ($order->tien_giam_khuyen_mai ?? 0)),
+                'shipping_fee' => (int) ($order->phi_van_chuyen ?? 0),
+                'total_discount' => (int) ($order->tien_giam ?? 0),
+                'total' => (int) round((float) ($order->tong_tien ?? 0)),
+                'payment_method' => 'Thanh toán trực tuyến qua VNPay',
+                'payment_status_label' => 'Đã thanh toán',
+            ]);
+
+            return redirect()
+                ->route('shop.checkout.success')
+                ->with('success', (string) ($result['message'] ?? 'Thanh toán VNPay thành công.'));
+        }
+
+        $isRejected = in_array($status, ['invalid_signature', 'order_not_found', 'amount_mismatch'], true);
+        $httpCode = $isRejected ? 400 : 200;
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => false,
+                'status' => $status,
+                'code' => $result['rsp_code'] ?? '99',
+                'message' => $result['message'] ?? 'Giao dịch VNPay không thành công.',
+            ], $httpCode);
+        }
+
+        $canManageUnpaidOrder = ! $isRejected
+            && $order !== null
+            && (int) ($order->trang_thai ?? -1) === Order::STATUS_PENDING
+            && (int) ($order->trang_thai_thanh_toan ?? -1) === Order::PAYMENT_UNPAID
+            && $this->canAccessUnpaidVnPayOrder($order);
+
+        return response()->view('storefront.checkout-vnpay-failed', [
+            'status' => $status,
+            'message' => (string) ($result['message'] ?? 'Giao dịch thanh toán chưa hoàn tất.'),
+            'order' => $isRejected ? null : $order,
+            'canRetryOrCancel' => $canManageUnpaidOrder,
+        ], $httpCode);
+    }
+
+    /**
+     * Webhook IPN từ VNPay (Server-to-Server).
+     */
+    public function vnpayIpn(
+        Request $request,
+        CheckoutService $checkout,
+        VnPayService $vnPayService
+    ): JsonResponse {
+        $result = $checkout->handleVnPayCallback($request->query(), $vnPayService);
+
+        return response()->json([
+            'RspCode' => (string) ($result['rsp_code'] ?? '99'),
+            'Message' => (string) ($result['message'] ?? 'Unknown error'),
+        ]);
+    }
+
+    /**
+     * Cho phép khách thử thanh toán lại qua VNPay cho đơn đang chờ thanh toán.
+     */
+    public function retryVnPay(
+        Request $request,
+        string $orderCode,
+        VnPayService $vnPayService
+    ): RedirectResponse {
+        $order = DB::table('don_hangs')->where('ma_don_hang', $orderCode)->first();
+        abort_if($order === null || ! $this->canAccessUnpaidVnPayOrder($order), 403);
+
+        if ((int) $order->trang_thai_thanh_toan === Order::PAYMENT_PAID) {
+            return redirect()
+                ->route('shop.products.index')
+                ->with('info', 'Đơn hàng này đã được thanh toán trước đó.');
+        }
+
+        if ((int) $order->trang_thai === Order::STATUS_CANCELLED || ! $vnPayService->isConfigured()) {
+            return redirect()
+                ->route('shop.products.index')
+                ->with('error', 'Không thể thực hiện thanh toán lại cho đơn hàng này.');
+        }
+
+        $paymentUrl = $vnPayService->createPaymentUrl(
+            (string) $order->ma_don_hang,
+            (int) round((float) $order->tong_tien),
+            (string) ($request->ip() ?: '127.0.0.1')
+        );
+
+        return redirect()->away($paymentUrl);
+    }
+
+    /**
+     * Cho phép khách hủy đơn chờ thanh toán VNPay an toàn (hoàn lại tồn kho & voucher, không cộng trùng).
+     */
+    public function cancelVnPay(
+        string $orderCode,
+        CheckoutService $checkout
+    ): RedirectResponse {
+        $order = DB::table('don_hangs')->where('ma_don_hang', $orderCode)->first();
+        abort_if($order === null || ! $this->canAccessUnpaidVnPayOrder($order), 403);
+
+        $cancelled = $checkout->cancelUnpaidOrder(
+            $orderCode,
+            auth()->check() ? (int) auth()->id() : null
+        );
+        Session::forget('pending_vnpay_order_code');
+
+        if (! $cancelled) {
+            return redirect()
+                ->route('shop.products.index')
+                ->with('info', 'Đơn hàng đã được xử lý hoặc hủy trước đó.');
+        }
+
+        return redirect()
+            ->route('shop.products.index')
+            ->with('success', 'Đã hủy đơn hàng chờ thanh toán '.$orderCode.'.');
+    }
+
+    private function canAccessUnpaidVnPayOrder(object $order): bool
+    {
+        if (auth()->check() && (int) ($order->tai_khoan_id ?? 0) === (int) auth()->id()) {
+            return true;
+        }
+
+        return Session::get('pending_vnpay_order_code') === (string) ($order->ma_don_hang ?? '');
     }
 
     /**
@@ -529,26 +1293,112 @@ class StorefrontController extends Controller
         ]);
     }
 
-    /** Normalize and merge cart rows while keeping each selected variant separate. */
-    private function normalizeCart(array $cart): array
-    {
-        $normalized = [];
-        foreach ($cart as $item) {
-            $productId = filter_var($item['product_id'] ?? null, FILTER_VALIDATE_INT);
-            $quantity = filter_var($item['quantity'] ?? null, FILTER_VALIDATE_INT);
-            $variantId = filter_var($item['variant_id'] ?? null, FILTER_VALIDATE_INT);
-            if ($productId === false || $quantity === false || $productId < 1 || $quantity < 1) {
-                continue;
+    /**
+     * Đọc thông tin Quận/Huyện & Phường/Xã giao hàng từ request, old() hoặc session checkout.
+     *
+     * @return array{to_province_id: ?int, to_district_id: ?int, to_ward_code: ?string}
+     */
+    private function resolveCheckoutShippingDestination(
+        Request $request,
+        bool $persistFromRequest = false,
+        ?DiaChi $selectedSavedAddress = null
+    ): array {
+        $sessionAddress = Session::get('checkout_shipping_address', []);
+        $sessionAddress = is_array($sessionAddress) ? $sessionAddress : [];
+
+        if ($request->hasAny(['to_province_id', 'to_district_id', 'to_ward_code'])) {
+            $provinceId = filter_var($request->input('to_province_id'), FILTER_VALIDATE_INT);
+            $districtId = filter_var($request->input('to_district_id'), FILTER_VALIDATE_INT);
+            $wardCode = trim((string) $request->input('to_ward_code', ''));
+
+            $resolved = [
+                'to_province_id' => ($provinceId !== false && $provinceId > 0) ? (int) $provinceId : null,
+                'to_district_id' => ($districtId !== false && $districtId > 0) ? (int) $districtId : null,
+                'to_ward_code' => $wardCode !== '' ? $wardCode : null,
+            ];
+
+            if ($persistFromRequest) {
+                Session::put('checkout_shipping_address', $resolved);
             }
-            $variantId = ($variantId !== false && $variantId > 0) ? (int) $variantId : null;
-            $key = $variantId ? 'variant-'.$variantId : 'product-'.$productId;
-            $normalized[$key] = [
-                'product_id' => (int) $productId,
-                'variant_id' => $variantId,
-                'quantity' => (int) (($normalized[$key]['quantity'] ?? 0) + $quantity),
+
+            return $resolved;
+        }
+
+        if ($request->filled('saved_address_id') && $selectedSavedAddress !== null) {
+            $resolved = [
+                'to_province_id' => $selectedSavedAddress->to_province_id ? (int) $selectedSavedAddress->to_province_id : null,
+                'to_district_id' => $selectedSavedAddress->to_district_id ? (int) $selectedSavedAddress->to_district_id : null,
+                'to_ward_code' => filled($selectedSavedAddress->to_ward_code) ? (string) $selectedSavedAddress->to_ward_code : null,
+            ];
+            Session::put('checkout_shipping_address', $resolved);
+
+            return $resolved;
+        }
+
+        $oldProvinceId = filter_var($request->old('to_province_id'), FILTER_VALIDATE_INT);
+        $oldDistrictId = filter_var($request->old('to_district_id'), FILTER_VALIDATE_INT);
+        $oldWardCode = trim((string) $request->old('to_ward_code', ''));
+
+        if ($oldProvinceId !== false || $oldDistrictId !== false || $oldWardCode !== '') {
+            return [
+                'to_province_id' => ($oldProvinceId !== false && $oldProvinceId > 0) ? (int) $oldProvinceId : null,
+                'to_district_id' => ($oldDistrictId !== false && $oldDistrictId > 0) ? (int) $oldDistrictId : null,
+                'to_ward_code' => $oldWardCode !== '' ? $oldWardCode : null,
             ];
         }
-        return $normalized;
+
+        $sessionProvince = filter_var($sessionAddress['to_province_id'] ?? null, FILTER_VALIDATE_INT);
+        $sessionDistrict = filter_var($sessionAddress['to_district_id'] ?? null, FILTER_VALIDATE_INT);
+        $sessionWard = trim((string) ($sessionAddress['to_ward_code'] ?? ''));
+
+        if (($sessionProvince !== false && $sessionProvince > 0) || ($sessionDistrict !== false && $sessionDistrict > 0) || $sessionWard !== '') {
+            return [
+                'to_province_id' => ($sessionProvince !== false && $sessionProvince > 0) ? (int) $sessionProvince : null,
+                'to_district_id' => ($sessionDistrict !== false && $sessionDistrict > 0) ? (int) $sessionDistrict : null,
+                'to_ward_code' => $sessionWard !== '' ? $sessionWard : null,
+            ];
+        }
+
+        if ($selectedSavedAddress === null && auth()->check() && Schema::hasTable('dia_chis')) {
+            $selectedSavedAddress = app(AddressBookService::class)->getDefaultOrLatestForAccount((int) auth()->id());
+        }
+
+        if ($selectedSavedAddress !== null) {
+            return [
+                'to_province_id' => $selectedSavedAddress->to_province_id ? (int) $selectedSavedAddress->to_province_id : null,
+                'to_district_id' => $selectedSavedAddress->to_district_id ? (int) $selectedSavedAddress->to_district_id : null,
+                'to_ward_code' => filled($selectedSavedAddress->to_ward_code) ? (string) $selectedSavedAddress->to_ward_code : null,
+            ];
+        }
+
+        return [
+            'to_province_id' => null,
+            'to_district_id' => null,
+            'to_ward_code' => null,
+        ];
     }
 
+    /**
+     * @param  array<string, mixed>  $quote
+     * @return array<string, mixed>
+     */
+    private function formatCheckoutSummaryPayload(array $quote, string $message): array
+    {
+        return [
+            'success' => true,
+            'message' => $message,
+            'voucher_code' => $quote['voucher_code'] ?? null,
+            'gross_total' => (int) ($quote['gross_total'] ?? 0),
+            'promotion_discount' => (int) ($quote['promotion_discount'] ?? 0),
+            'subtotal' => (int) ($quote['subtotal'] ?? 0),
+            'voucher_discount' => (int) ($quote['voucher_discount'] ?? 0),
+            'shipping_fee' => (int) ($quote['shipping_fee'] ?? 0),
+            'shipping_source' => (string) ($quote['shipping_source'] ?? 'fallback_no_address'),
+            'shipping_is_fallback' => (bool) ($quote['shipping_is_fallback'] ?? false),
+            'shipping_provider' => (string) ($quote['shipping_provider'] ?? 'Biểu phí tiêu chuẩn'),
+            'shipping_note' => (string) ($quote['shipping_note'] ?? ''),
+            'free_shipping_threshold' => (int) ($quote['free_shipping_threshold'] ?? CheckoutService::FREE_SHIPPING_THRESHOLD),
+            'total' => (int) ($quote['total'] ?? 0),
+        ];
+    }
 }

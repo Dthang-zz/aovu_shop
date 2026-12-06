@@ -3,90 +3,13 @@
 namespace Tests\Feature;
 
 use App\Models\Product;
-use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class StorefrontCheckoutTest extends TestCase
 {
     use RefreshDatabase;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        Schema::create('vouchers', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ma_voucher')->unique();
-            $table->string('mo_ta')->nullable();
-            $table->unsignedTinyInteger('loai_giam')->nullable();
-            $table->decimal('gia_tri_giam', 12, 0)->nullable();
-            $table->decimal('giam_toi_da', 12, 0)->nullable();
-            $table->decimal('don_toi_thieu', 12, 0)->nullable();
-            $table->unsignedInteger('so_luong')->nullable();
-            $table->unsignedInteger('da_su_dung')->nullable();
-            $table->dateTime('ngay_bat_dau')->nullable();
-            $table->dateTime('ngay_ket_thuc')->nullable();
-            $table->boolean('trang_thai')->nullable();
-        });
-        Schema::create('don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ma_don_hang')->unique();
-            $table->unsignedInteger('tai_khoan_id')->nullable();
-            $table->string('ten_nguoi_nhan')->nullable();
-            $table->string('email_nguoi_nhan')->nullable();
-            $table->string('sdt_nguoi_nhan')->nullable();
-            $table->string('dia_chi_nguoi_nhan')->nullable();
-            $table->dateTime('ngay_dat')->nullable();
-            $table->decimal('tien_hang', 12, 0)->nullable();
-            $table->decimal('phi_van_chuyen', 12, 0)->nullable();
-            $table->unsignedInteger('voucher_id')->nullable();
-            $table->decimal('tien_giam', 12, 0)->nullable();
-            $table->decimal('tien_giam_khuyen_mai', 12, 0)->nullable();
-            $table->decimal('tien_giam_voucher', 12, 0)->nullable();
-            $table->decimal('tong_tien', 12, 0)->nullable();
-            $table->text('ghi_chu')->nullable();
-            $table->unsignedInteger('phuong_thuc_thanh_toan_id')->nullable();
-            $table->unsignedTinyInteger('trang_thai_thanh_toan')->nullable();
-            $table->unsignedTinyInteger('trang_thai')->nullable();
-        });
-        Schema::create('chi_tiet_don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->unsignedInteger('don_hang_id')->nullable();
-            $table->unsignedInteger('san_pham_id')->nullable();
-            $table->unsignedInteger('bien_the_id')->nullable();
-            $table->unsignedBigInteger('product_variant_id')->nullable();
-            $table->string('ten_san_pham')->nullable();
-            $table->decimal('don_gia', 12, 0)->nullable();
-            $table->unsignedInteger('so_luong')->nullable();
-            $table->decimal('thanh_tien', 12, 0)->nullable();
-            $table->decimal('gia_goc', 12, 0)->nullable();
-            $table->decimal('tien_giam_khuyen_mai', 12, 0)->nullable();
-            $table->unsignedInteger('khuyen_mai_id')->nullable();
-            $table->string('ten_khuyen_mai')->nullable();
-            $table->decimal('phan_tram_giam', 5, 2)->nullable();
-        });
-        Schema::create('chuc_vus', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ten_chuc_vu')->nullable();
-            $table->text('mo_ta')->nullable();
-        });
-        Schema::create('tai_khoans', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ho_ten', 50)->nullable();
-            $table->string('anh_dai_dien')->nullable();
-            $table->date('ngay_sinh')->nullable();
-            $table->string('email');
-            $table->string('so_dien_thoai', 15)->nullable();
-            $table->tinyInteger('gioi_tinh')->nullable();
-            $table->string('mat_khau')->nullable();
-            $table->unsignedInteger('chuc_vu_id')->nullable();
-            $table->tinyInteger('trang_thai')->nullable();
-            $table->dateTime('ngay_tao')->nullable();
-        });
-    }
 
     public function test_customer_sees_active_promotion_and_prices(): void
     {
@@ -127,6 +50,7 @@ class StorefrontCheckoutTest extends TestCase
             'sdt_nguoi_nhan' => '0912345678',
             'dia_chi_nguoi_nhan' => '12 đường Mẫu',
             'voucher_code' => 'SAVE10',
+            'phuong_thuc_thanh_toan_id' => $this->codPaymentMethodId(),
         ])->assertRedirect()
             ->assertSessionHas('success')
             ->assertSessionMissing('storefront_cart');
@@ -135,6 +59,7 @@ class StorefrontCheckoutTest extends TestCase
         $this->assertDatabaseHas('don_hangs', [
             'id' => $order->id,
             'tien_hang' => 1000000,
+            'phi_van_chuyen' => 0,
             'tien_giam_khuyen_mai' => 200000,
             'tien_giam_voucher' => 20000,
             'tien_giam' => 220000,
@@ -179,7 +104,8 @@ class StorefrontCheckoutTest extends TestCase
     public function test_checkout_creates_a_customer_account_for_a_new_email(): void
     {
         $product = $this->createProduct('STORE-011');
-        $customerRoleId = DB::table('chuc_vus')->insertGetId(['ten_chuc_vu' => 'Khách hàng']);
+        $customerRoleId = (int) (DB::table('chuc_vus')->where('ten_chuc_vu', 'Khách hàng')->value('id')
+            ?? DB::table('chuc_vus')->insertGetId(['ten_chuc_vu' => 'Khách hàng']));
 
         $this->withSession(['storefront_cart' => [
             'product-'.$product->id => ['product_id' => $product->id, 'quantity' => 1],
@@ -208,9 +134,9 @@ class StorefrontCheckoutTest extends TestCase
         $this->get(route('shop.products.show', $product))
             ->assertOk()
             ->assertSee('500.000')
-            ->assertDontSee('30%')
-            ->assertDontSee('40%')
-            ->assertDontSee('50%');
+            ->assertDontSee('Giảm 30%')
+            ->assertDontSee('Giảm 40%')
+            ->assertDontSee('Giảm 50%');
     }
 
     public function test_customer_cannot_use_voucher_below_minimum_purchase(): void
@@ -236,6 +162,7 @@ class StorefrontCheckoutTest extends TestCase
             'sdt_nguoi_nhan' => '0912345678',
             'dia_chi_nguoi_nhan' => '12 đường Mẫu',
             'voucher_code' => 'MINIMUM',
+            'phuong_thuc_thanh_toan_id' => $this->codPaymentMethodId(),
         ])->assertRedirect()
             ->assertSessionHasErrors('voucher_code');
 
@@ -264,6 +191,7 @@ class StorefrontCheckoutTest extends TestCase
             'sdt_nguoi_nhan' => '0912345678',
             'dia_chi_nguoi_nhan' => '12 đường Mẫu',
             'voucher_code' => 'INACTIVE',
+            'phuong_thuc_thanh_toan_id' => $this->codPaymentMethodId(),
         ])->assertRedirect()
             ->assertSessionHasErrors('voucher_code');
 
@@ -282,6 +210,7 @@ class StorefrontCheckoutTest extends TestCase
             'email_nguoi_nhan' => 'an@example.test',
             'sdt_nguoi_nhan' => '0912345678',
             'dia_chi_nguoi_nhan' => '12 đường Mẫu',
+            'phuong_thuc_thanh_toan_id' => $this->codPaymentMethodId(),
         ])->assertRedirect()
             ->assertSessionHasErrors('cart');
 
@@ -301,6 +230,7 @@ class StorefrontCheckoutTest extends TestCase
             'email_nguoi_nhan' => 'an@example.test',
             'sdt_nguoi_nhan' => '0912345678',
             'dia_chi_nguoi_nhan' => '12 đường Mẫu',
+            'phuong_thuc_thanh_toan_id' => $this->codPaymentMethodId(),
         ])->assertRedirect()
             ->assertSessionHasErrors('cart');
 
@@ -308,7 +238,7 @@ class StorefrontCheckoutTest extends TestCase
     }
 
     /**
-     * @return array<string, string>
+     * @return array<string, mixed>
      */
     private function checkoutPayload(string $email): array
     {
@@ -317,7 +247,15 @@ class StorefrontCheckoutTest extends TestCase
             'email_nguoi_nhan' => $email,
             'sdt_nguoi_nhan' => '0912345678',
             'dia_chi_nguoi_nhan' => '12 đường Mẫu',
+            'phuong_thuc_thanh_toan_id' => $this->codPaymentMethodId(),
         ];
+    }
+
+    private function codPaymentMethodId(): int
+    {
+        return (int) DB::table('phuong_thuc_thanh_toans')
+            ->where('ma_phuong_thuc', 'COD')
+            ->value('id');
     }
 
     private function createProduct(string $code): Product

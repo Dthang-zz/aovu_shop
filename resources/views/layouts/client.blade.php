@@ -506,6 +506,9 @@
             <a href="{{ url('/lien-he') }}">LIÊN HỆ</a>
         </nav>
         <div class="aovu-actions">
+            @auth
+                <a class="aovu-action" href="{{ route('account.orders.index') }}" title="Lịch sử đơn hàng">ĐƠN HÀNG</a>
+            @endauth
             <a class="aovu-action account"
                 href="{{ auth()->check() ? route('account.profile') : route('login') }}">{{ auth()->check() ? 'TÀI KHOẢN' : 'ĐĂNG NHẬP' }}</a>
             <a class="aovu-action aovu-cart" href="{{ route('shop.cart') }}">GIỎ HÀNG</a>
@@ -523,6 +526,9 @@
             <a href="{{ Route::has('news.index') ? route('news.index') : '#' }}">TIN TỨC</a>
             <a href="{{ url('/lien-he') }}">LIÊN HỆ</a>
             <a href="{{ auth()->check() ? route('account.profile') : route('login') }}">TÀI KHOẢN</a>
+            @auth
+                <a href="{{ route('account.orders.index') }}">Lịch sử đơn hàng</a>
+            @endauth
             <a href="{{ route('shop.cart') }}">GIỎ HÀNG</a>
         </nav>
     </header>

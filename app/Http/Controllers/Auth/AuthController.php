@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\ChucVu;
 use App\Models\TaiKhoan;
+use App\Services\CartService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -48,7 +49,7 @@ class AuthController extends Controller
         return redirect()->route('account.profile')->with('success','Đã đổi mật khẩu.');
     }
 
-    public function login(Request $request)
+    public function login(Request $request, CartService $cartService)
     {
         $credentials = $request->validate(['email' => ['required','email'], 'password' => ['required','string']]);
         $account = TaiKhoan::where('email', Str::lower(trim($credentials['email'])))->first();
@@ -56,10 +57,11 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['email' => 'Email, mật khẩu không đúng hoặc tài khoản đã bị khóa.']);
         }
         $request->session()->regenerate();
+        $cartService->mergeSessionToAccount((int) $account->getKey());
         return redirect()->to($account->isAdmin() ? route('admin.dashboard') : route('shop.products.index'));
     }
 
-    public function register(Request $request)
+    public function register(Request $request, CartService $cartService)
     {
         $data = $request->validate([
             'ho_ten' => ['required','string','max:50'],
@@ -88,6 +90,7 @@ class AuthController extends Controller
         ]);
         Auth::login($account);
         $request->session()->regenerate();
+        $cartService->mergeSessionToAccount((int) $account->getKey());
         return redirect()->route('shop.products.index')->with('success', 'Đăng ký thành công. Chào mừng bạn đến AOVU Shop!');
     }
 
