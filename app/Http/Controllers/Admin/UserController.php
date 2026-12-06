@@ -377,14 +377,8 @@ class UserController extends Controller
             'dia_chi_chi_tiet.required' => 'Vui lòng nhập số nhà, tên đường.',
         ]);
 
-        $isDefault = $request->boolean('mac_dinh');
-        if ($isDefault || $user->diaChis()->count() === 0) {
-            $user->diaChis()->update(['mac_dinh' => false]);
-            $validated['mac_dinh'] = true;
-        }
-
-        $validated['tai_khoan_id'] = $user->id;
-        DiaChi::create($validated);
+        $validated['is_default'] = $request->boolean('mac_dinh');
+        app(\App\Services\AddressBookService::class)->createAddress((int) $user->id, $validated);
 
         return redirect()
             ->back()
@@ -396,16 +390,7 @@ class UserController extends Controller
      */
     public function destroyAddress(TaiKhoan $user, DiaChi $address): RedirectResponse
     {
-        if ($address->tai_khoan_id !== $user->id) {
-            abort(403);
-        }
-
-        $wasDefault = $address->mac_dinh;
-        $address->delete();
-
-        if ($wasDefault) {
-            $user->diaChis()->first()?->update(['mac_dinh' => true]);
-        }
+        app(\App\Services\AddressBookService::class)->deleteAddress((int) $user->id, $address);
 
         return redirect()
             ->back()
@@ -417,12 +402,7 @@ class UserController extends Controller
      */
     public function setDefaultAddress(TaiKhoan $user, DiaChi $address): RedirectResponse
     {
-        if ($address->tai_khoan_id !== $user->id) {
-            abort(403);
-        }
-
-        $user->diaChis()->update(['mac_dinh' => false]);
-        $address->update(['mac_dinh' => true]);
+        app(\App\Services\AddressBookService::class)->setDefault((int) $user->id, $address);
 
         return redirect()
             ->back()

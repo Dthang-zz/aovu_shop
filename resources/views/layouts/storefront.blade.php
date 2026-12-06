@@ -76,6 +76,7 @@
                     <span id="header-cart-count" class="cart-badge {{ $headerCartCount > 0 ? '' : 'd-none' }}">{{ $headerCartCount }}</span>
                 </a>
                 @auth
+                    <a class="auth-link" href="{{ route('account.addresses.index') }}" title="Sổ địa chỉ">Sổ địa chỉ</a>
                     <a class="auth-link" href="{{ route('account.profile') }}">{{ auth()->user()->ho_ten }}</a>
                     <form method="POST" action="{{ route('logout') }}" class="d-inline">@csrf<button type="submit" class="btn btn-sm btn-outline-dark">Đăng xuất</button></form>
                 @else

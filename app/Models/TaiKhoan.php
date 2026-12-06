@@ -93,7 +93,19 @@ class TaiKhoan extends Authenticatable
 
     public function diaChiMacDinh(): HasOne
     {
-        return $this->hasOne(DiaChi::class, 'tai_khoan_id')->where('mac_dinh', true);
+        return $this->hasOne(DiaChi::class, 'tai_khoan_id')
+            ->where(function ($query): void {
+                if (Schema::hasTable('dia_chis') && Schema::hasColumn('dia_chis', 'is_default')) {
+                    $query->where('is_default', true);
+                    if (Schema::hasColumn('dia_chis', 'mac_dinh')) {
+                        $query->orWhere('mac_dinh', true);
+                    }
+
+                    return;
+                }
+
+                $query->where('mac_dinh', true);
+            });
     }
 
     public function donHangs(): HasMany

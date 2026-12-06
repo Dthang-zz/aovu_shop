@@ -10,6 +10,14 @@
 <div class="form-group"><label for="ngay_sinh">Ngày sinh</label><input id="ngay_sinh" name="ngay_sinh" type="date" class="form-control" value="{{ old('ngay_sinh',$account->ngay_sinh?->format('Y-m-d')) }}" max="{{ now()->subDay()->format('Y-m-d') }}"></div>
 <div class="form-group"><label for="gioi_tinh">Giới tính</label><select id="gioi_tinh" name="gioi_tinh" class="form-control"><option value="">-- Chọn --</option><option value="1" @selected((string)old('gioi_tinh',$account->gioi_tinh)==='1')>Nam</option><option value="0" @selected((string)old('gioi_tinh',$account->gioi_tinh)==='0')>Nữ</option><option value="2" @selected((string)old('gioi_tinh',$account->gioi_tinh)==='2')>Khác</option></select></div>
 <button class="btn btn-primary btn-block">Lưu hồ sơ</button></form>
+<hr class="my-4">
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h5 class="mb-0">Sổ địa chỉ giao hàng</h5>
+        <small class="text-muted">Quản lý địa chỉ nhận hàng & địa chỉ mặc định</small>
+    </div>
+    <a href="{{ route('account.addresses.index') }}" class="btn btn-sm btn-outline-dark">Quản lý địa chỉ</a>
+</div>
 <hr class="my-4"><h5>Đổi mật khẩu</h5>
 <form method="POST" action="{{ route('account.password.update') }}">@csrf @method('PUT')
 <div class="form-group"><label for="password_current">Mật khẩu hiện tại</label><input id="password_current" name="password_current" type="password" class="form-control" required autocomplete="current-password"></div>

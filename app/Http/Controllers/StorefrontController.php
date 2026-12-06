@@ -3,16 +3,21 @@
 namespace App\Http\Controllers;
 
 use App\Models\Banner;
+use App\Models\DiaChi;
+use App\Models\Order;
 use App\Models\Product;
+use App\Services\AddressBookService;
 use App\Services\CartService;
 use App\Services\CheckoutService;
 use App\Services\GhnShippingService;
 use App\Services\PromotionPricingService;
+use App\Services\VnPayService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Session;
@@ -538,7 +543,8 @@ class StorefrontController extends Controller
         Request $request,
         CartService $cartService,
         CheckoutService $checkout,
-        GhnShippingService $ghnShipping
+        GhnShippingService $ghnShipping,
+        AddressBookService $addressBook
     ): View|RedirectResponse {
         $cart = $cartService->getCart();
 
@@ -556,7 +562,11 @@ class StorefrontController extends Controller
                 ->with('error', 'Vui lòng chọn ít nhất một sản phẩm để thanh toán.');
         }
 
-        $shippingDestination = $this->resolveCheckoutShippingDestination($request);
+        $savedAddresses = auth()->check()
+            ? $addressBook->listForAccount((int) auth()->id())
+            : new EloquentCollection();
+        $selectedSavedAddress = $this->resolveSelectedSavedAddress($request, $savedAddresses);
+        $shippingDestination = $this->resolveCheckoutShippingDestination($request, false, $selectedSavedAddress);
 
         // Chỉ lấy voucher tại bước thanh toán
         $queryVoucherCode = $request->query('voucher_code');
@@ -589,7 +599,7 @@ class StorefrontController extends Controller
             $voucherCode = $quote['voucher_code'];
         }
 
-        $customer = $this->prefillAuthenticatedCustomer();
+        $customer = $this->prefillAuthenticatedCustomer($selectedSavedAddress);
 
         $paymentMethods = DB::table('phuong_thuc_thanh_toans')
             ->where('trang_thai', true)
@@ -606,6 +616,8 @@ class StorefrontController extends Controller
         return view('storefront.checkout', [
             'quote' => $quote,
             'customer' => $customer,
+            'savedAddresses' => $savedAddresses,
+            'selectedSavedAddress' => $selectedSavedAddress,
             'paymentMethods' => $paymentMethods,
             'voucherCode' => $voucherCode,
             'bankTransfer' => config('aovu_payment.bank_transfer'),
@@ -703,7 +715,7 @@ class StorefrontController extends Controller
      *
      * @return array<string, string>
      */
-    private function prefillAuthenticatedCustomer(): array
+    private function prefillAuthenticatedCustomer(?DiaChi $selectedAddress = null): array
     {
         if (! auth()->check()) {
             return [];
@@ -711,28 +723,56 @@ class StorefrontController extends Controller
 
         /** @var \App\Models\TaiKhoan $account */
         $account = auth()->user();
-        $defaultAddress = null;
+        $defaultAddress = $selectedAddress;
 
-        if (Schema::hasTable('dia_chis')) {
-            $defaultAddress = $account->diaChiMacDinh()->first()
-                ?? $account->diaChis()->orderByDesc('id')->first();
+        if ($defaultAddress === null && Schema::hasTable('dia_chis')) {
+            $defaultAddress = app(AddressBookService::class)->getDefaultOrLatestForAccount((int) $account->getKey());
         }
 
         $addressText = $defaultAddress?->dia_chi_day_du;
         if (! is_string($addressText) || trim($addressText) === '') {
-            $addressText = (string) ($account->dia_chi ?? '');
+            $addressText = (string) ($defaultAddress?->dia_chi_chi_tiet ?? $account->dia_chi ?? '');
         }
 
         return [
-            'ten_nguoi_nhan' => filled($account->ho_ten)
-                ? (string) $account->ho_ten
-                : (string) ($defaultAddress?->ten_nguoi_nhan ?? ''),
+            'ten_nguoi_nhan' => filled($defaultAddress?->ten_nguoi_nhan)
+                ? (string) $defaultAddress->ten_nguoi_nhan
+                : (string) ($account->ho_ten ?? ''),
             'email_nguoi_nhan' => (string) ($account->email ?? ''),
-            'sdt_nguoi_nhan' => filled($account->so_dien_thoai)
-                ? (string) $account->so_dien_thoai
-                : (string) ($defaultAddress?->sdt_nguoi_nhan ?? ''),
+            'sdt_nguoi_nhan' => filled($defaultAddress?->sdt_nguoi_nhan)
+                ? (string) $defaultAddress->sdt_nguoi_nhan
+                : (string) ($account->so_dien_thoai ?? ''),
             'dia_chi_nguoi_nhan' => $addressText,
+            'dia_chi_chi_tiet' => (string) ($defaultAddress?->dia_chi_chi_tiet ?? ''),
+            'tinh_thanh' => (string) ($defaultAddress?->tinh_thanh ?? ''),
+            'quan_huyen' => (string) ($defaultAddress?->quan_huyen ?? ''),
+            'phuong_xa' => (string) ($defaultAddress?->phuong_xa ?? ''),
         ];
+    }
+
+    /**
+     * @param  EloquentCollection<int, DiaChi>  $savedAddresses
+     */
+    private function resolveSelectedSavedAddress(Request $request, EloquentCollection $savedAddresses): ?DiaChi
+    {
+        if ($savedAddresses->isEmpty()) {
+            return null;
+        }
+
+        $requestedId = filter_var(
+            $request->input('saved_address_id', $request->old('saved_address_id')),
+            FILTER_VALIDATE_INT
+        );
+
+        if ($requestedId !== false && $requestedId > 0) {
+            $matched = $savedAddresses->firstWhere('id', (int) $requestedId);
+            if ($matched !== null) {
+                return $matched;
+            }
+        }
+
+        return $savedAddresses->first(fn (DiaChi $addr): bool => $addr->isDefaultAddress())
+            ?? $savedAddresses->first();
     }
 
     /**
@@ -872,7 +912,9 @@ class StorefrontController extends Controller
     public function placeOrder(
         Request $request,
         CartService $cartService,
-        CheckoutService $checkout
+        CheckoutService $checkout,
+        AddressBookService $addressBook,
+        VnPayService $vnPayService
     ): RedirectResponse {
         $customer = $request->validate([
             'ten_nguoi_nhan' => [
@@ -895,6 +937,26 @@ class StorefrontController extends Controller
                 'string',
                 'max:255',
             ],
+            'dia_chi_chi_tiet' => [
+                'nullable',
+                'string',
+                'max:255',
+            ],
+            'tinh_thanh' => [
+                'nullable',
+                'string',
+                'max:100',
+            ],
+            'quan_huyen' => [
+                'nullable',
+                'string',
+                'max:100',
+            ],
+            'phuong_xa' => [
+                'nullable',
+                'string',
+                'max:100',
+            ],
             'ghi_chu' => [
                 'nullable',
                 'string',
@@ -904,6 +966,23 @@ class StorefrontController extends Controller
                 'nullable',
                 'string',
                 'max:50',
+            ],
+            'saved_address_id' => [
+                'nullable',
+                'integer',
+                'min:1',
+            ],
+            'save_address' => [
+                'nullable',
+                'boolean',
+            ],
+            'save_address_default' => [
+                'nullable',
+                'boolean',
+            ],
+            'is_default' => [
+                'nullable',
+                'boolean',
             ],
             'to_province_id' => [
                 'nullable',
@@ -927,6 +1006,18 @@ class StorefrontController extends Controller
             ],
         ]);
 
+        if (auth()->check() && ! empty($customer['saved_address_id'])) {
+            $savedAddress = $addressBook->findForAccount((int) auth()->id(), (int) $customer['saved_address_id']);
+            if ($savedAddress !== null) {
+                $customer['to_province_id'] ??= $savedAddress->to_province_id;
+                $customer['to_district_id'] ??= $savedAddress->to_district_id;
+                $customer['to_ward_code'] ??= $savedAddress->to_ward_code;
+            }
+        }
+
+        $customer['save_address'] = $request->boolean('save_address');
+        $customer['save_address_default'] = $request->boolean('save_address_default') || $request->boolean('is_default');
+
         $paymentMethod = DB::table('phuong_thuc_thanh_toans')
             ->where(
                 'id',
@@ -939,6 +1030,16 @@ class StorefrontController extends Controller
             throw ValidationException::withMessages([
                 'phuong_thuc_thanh_toan_id' =>
                 'Phương thức thanh toán không khả dụng.',
+            ]);
+        }
+
+        $paymentMethodCode = Str::upper(trim((string) ($paymentMethod->ma_phuong_thuc ?? '')));
+        $paymentMethodName = Str::lower((string) ($paymentMethod->ten_phuong_thuc ?? ''));
+        $isVnPay = $paymentMethodCode === 'VNPAY' || Str::contains($paymentMethodName, 'vnpay');
+
+        if ($isVnPay && ! $vnPayService->isConfigured()) {
+            throw ValidationException::withMessages([
+                'phuong_thuc_thanh_toan_id' => 'Cổng thanh toán VNPay hiện chưa được cấu hình.',
             ]);
         }
 
@@ -966,8 +1067,22 @@ class StorefrontController extends Controller
             (int) $customer['phuong_thuc_thanh_toan_id']
         );
 
+        Session::forget('checkout_voucher_code');
+        Session::forget('checkout_shipping_address');
+
+        if ($isVnPay) {
+            Session::put('pending_vnpay_order_code', $confirmation['order_code']);
+
+            $paymentUrl = $vnPayService->createPaymentUrl(
+                (string) $confirmation['order_code'],
+                (int) $confirmation['total'],
+                (string) ($request->ip() ?: '127.0.0.1')
+            );
+
+            return redirect()->away($paymentUrl);
+        }
+
         // Nếu khách chọn chuyển khoản, tạo QR VietQR theo đúng mã đơn và số tiền.
-        $paymentMethodName = Str::lower((string) ($paymentMethod->ten_phuong_thuc ?? ''));
         $isBankTransfer = Str::contains($paymentMethodName, [
             'chuyển khoản',
             'ngân hàng',
@@ -1005,9 +1120,6 @@ class StorefrontController extends Controller
             $confirmation['payment_status_label'] = 'Chưa thanh toán';
         }
 
-        Session::forget('checkout_voucher_code');
-        Session::forget('checkout_shipping_address');
-
         Session::put(
             'last_order_confirmation',
             $confirmation
@@ -1016,6 +1128,145 @@ class StorefrontController extends Controller
         return redirect()
             ->route('shop.checkout.success')
             ->with('success', 'Đơn hàng của bạn đã được ghi nhận.');
+    }
+
+    /**
+     * Callback trình duyệt khách quay về từ cổng VNPay (Return URL).
+     */
+    public function vnpayReturn(
+        Request $request,
+        CheckoutService $checkout,
+        VnPayService $vnPayService
+    ): View|RedirectResponse|JsonResponse|Response {
+        $result = $checkout->handleVnPayCallback($request->query(), $vnPayService);
+        $status = (string) ($result['status'] ?? 'invalid_signature');
+        $order = $result['order'] ?? null;
+
+        if (in_array($status, ['paid', 'already_paid'], true) && $order !== null) {
+            Session::forget('pending_vnpay_order_code');
+            Session::put('last_order_confirmation', [
+                'order_code' => (string) $order->ma_don_hang,
+                'subtotal' => max(0, (int) ($order->tien_hang ?? 0) - (int) ($order->tien_giam_khuyen_mai ?? 0)),
+                'shipping_fee' => (int) ($order->phi_van_chuyen ?? 0),
+                'total_discount' => (int) ($order->tien_giam ?? 0),
+                'total' => (int) round((float) ($order->tong_tien ?? 0)),
+                'payment_method' => 'Thanh toán trực tuyến qua VNPay',
+                'payment_status_label' => 'Đã thanh toán',
+            ]);
+
+            return redirect()
+                ->route('shop.checkout.success')
+                ->with('success', (string) ($result['message'] ?? 'Thanh toán VNPay thành công.'));
+        }
+
+        $isRejected = in_array($status, ['invalid_signature', 'order_not_found', 'amount_mismatch'], true);
+        $httpCode = $isRejected ? 400 : 200;
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => false,
+                'status' => $status,
+                'code' => $result['rsp_code'] ?? '99',
+                'message' => $result['message'] ?? 'Giao dịch VNPay không thành công.',
+            ], $httpCode);
+        }
+
+        $canManageUnpaidOrder = ! $isRejected
+            && $order !== null
+            && (int) ($order->trang_thai ?? -1) === Order::STATUS_PENDING
+            && (int) ($order->trang_thai_thanh_toan ?? -1) === Order::PAYMENT_UNPAID
+            && $this->canAccessUnpaidVnPayOrder($order);
+
+        return response()->view('storefront.checkout-vnpay-failed', [
+            'status' => $status,
+            'message' => (string) ($result['message'] ?? 'Giao dịch thanh toán chưa hoàn tất.'),
+            'order' => $isRejected ? null : $order,
+            'canRetryOrCancel' => $canManageUnpaidOrder,
+        ], $httpCode);
+    }
+
+    /**
+     * Webhook IPN từ VNPay (Server-to-Server).
+     */
+    public function vnpayIpn(
+        Request $request,
+        CheckoutService $checkout,
+        VnPayService $vnPayService
+    ): JsonResponse {
+        $result = $checkout->handleVnPayCallback($request->query(), $vnPayService);
+
+        return response()->json([
+            'RspCode' => (string) ($result['rsp_code'] ?? '99'),
+            'Message' => (string) ($result['message'] ?? 'Unknown error'),
+        ]);
+    }
+
+    /**
+     * Cho phép khách thử thanh toán lại qua VNPay cho đơn đang chờ thanh toán.
+     */
+    public function retryVnPay(
+        Request $request,
+        string $orderCode,
+        VnPayService $vnPayService
+    ): RedirectResponse {
+        $order = DB::table('don_hangs')->where('ma_don_hang', $orderCode)->first();
+        abort_if($order === null || ! $this->canAccessUnpaidVnPayOrder($order), 403);
+
+        if ((int) $order->trang_thai_thanh_toan === Order::PAYMENT_PAID) {
+            return redirect()
+                ->route('shop.products.index')
+                ->with('info', 'Đơn hàng này đã được thanh toán trước đó.');
+        }
+
+        if ((int) $order->trang_thai === Order::STATUS_CANCELLED || ! $vnPayService->isConfigured()) {
+            return redirect()
+                ->route('shop.products.index')
+                ->with('error', 'Không thể thực hiện thanh toán lại cho đơn hàng này.');
+        }
+
+        $paymentUrl = $vnPayService->createPaymentUrl(
+            (string) $order->ma_don_hang,
+            (int) round((float) $order->tong_tien),
+            (string) ($request->ip() ?: '127.0.0.1')
+        );
+
+        return redirect()->away($paymentUrl);
+    }
+
+    /**
+     * Cho phép khách hủy đơn chờ thanh toán VNPay an toàn (hoàn lại tồn kho & voucher, không cộng trùng).
+     */
+    public function cancelVnPay(
+        string $orderCode,
+        CheckoutService $checkout
+    ): RedirectResponse {
+        $order = DB::table('don_hangs')->where('ma_don_hang', $orderCode)->first();
+        abort_if($order === null || ! $this->canAccessUnpaidVnPayOrder($order), 403);
+
+        $cancelled = $checkout->cancelUnpaidOrder(
+            $orderCode,
+            auth()->check() ? (int) auth()->id() : null
+        );
+        Session::forget('pending_vnpay_order_code');
+
+        if (! $cancelled) {
+            return redirect()
+                ->route('shop.products.index')
+                ->with('info', 'Đơn hàng đã được xử lý hoặc hủy trước đó.');
+        }
+
+        return redirect()
+            ->route('shop.products.index')
+            ->with('success', 'Đã hủy đơn hàng chờ thanh toán '.$orderCode.'.');
+    }
+
+    private function canAccessUnpaidVnPayOrder(object $order): bool
+    {
+        if (auth()->check() && (int) ($order->tai_khoan_id ?? 0) === (int) auth()->id()) {
+            return true;
+        }
+
+        return Session::get('pending_vnpay_order_code') === (string) ($order->ma_don_hang ?? '');
     }
 
     /**
@@ -1047,8 +1298,11 @@ class StorefrontController extends Controller
      *
      * @return array{to_province_id: ?int, to_district_id: ?int, to_ward_code: ?string}
      */
-    private function resolveCheckoutShippingDestination(Request $request, bool $persistFromRequest = false): array
-    {
+    private function resolveCheckoutShippingDestination(
+        Request $request,
+        bool $persistFromRequest = false,
+        ?DiaChi $selectedSavedAddress = null
+    ): array {
         $sessionAddress = Session::get('checkout_shipping_address', []);
         $sessionAddress = is_array($sessionAddress) ? $sessionAddress : [];
 
@@ -1070,6 +1324,17 @@ class StorefrontController extends Controller
             return $resolved;
         }
 
+        if ($request->filled('saved_address_id') && $selectedSavedAddress !== null) {
+            $resolved = [
+                'to_province_id' => $selectedSavedAddress->to_province_id ? (int) $selectedSavedAddress->to_province_id : null,
+                'to_district_id' => $selectedSavedAddress->to_district_id ? (int) $selectedSavedAddress->to_district_id : null,
+                'to_ward_code' => filled($selectedSavedAddress->to_ward_code) ? (string) $selectedSavedAddress->to_ward_code : null,
+            ];
+            Session::put('checkout_shipping_address', $resolved);
+
+            return $resolved;
+        }
+
         $oldProvinceId = filter_var($request->old('to_province_id'), FILTER_VALIDATE_INT);
         $oldDistrictId = filter_var($request->old('to_district_id'), FILTER_VALIDATE_INT);
         $oldWardCode = trim((string) $request->old('to_ward_code', ''));
@@ -1086,10 +1351,30 @@ class StorefrontController extends Controller
         $sessionDistrict = filter_var($sessionAddress['to_district_id'] ?? null, FILTER_VALIDATE_INT);
         $sessionWard = trim((string) ($sessionAddress['to_ward_code'] ?? ''));
 
+        if (($sessionProvince !== false && $sessionProvince > 0) || ($sessionDistrict !== false && $sessionDistrict > 0) || $sessionWard !== '') {
+            return [
+                'to_province_id' => ($sessionProvince !== false && $sessionProvince > 0) ? (int) $sessionProvince : null,
+                'to_district_id' => ($sessionDistrict !== false && $sessionDistrict > 0) ? (int) $sessionDistrict : null,
+                'to_ward_code' => $sessionWard !== '' ? $sessionWard : null,
+            ];
+        }
+
+        if ($selectedSavedAddress === null && auth()->check() && Schema::hasTable('dia_chis')) {
+            $selectedSavedAddress = app(AddressBookService::class)->getDefaultOrLatestForAccount((int) auth()->id());
+        }
+
+        if ($selectedSavedAddress !== null) {
+            return [
+                'to_province_id' => $selectedSavedAddress->to_province_id ? (int) $selectedSavedAddress->to_province_id : null,
+                'to_district_id' => $selectedSavedAddress->to_district_id ? (int) $selectedSavedAddress->to_district_id : null,
+                'to_ward_code' => filled($selectedSavedAddress->to_ward_code) ? (string) $selectedSavedAddress->to_ward_code : null,
+            ];
+        }
+
         return [
-            'to_province_id' => ($sessionProvince !== false && $sessionProvince > 0) ? (int) $sessionProvince : null,
-            'to_district_id' => ($sessionDistrict !== false && $sessionDistrict > 0) ? (int) $sessionDistrict : null,
-            'to_ward_code' => $sessionWard !== '' ? $sessionWard : null,
+            'to_province_id' => null,
+            'to_district_id' => null,
+            'to_ward_code' => null,
         ];
     }
 

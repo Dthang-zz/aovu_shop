@@ -14,6 +14,7 @@ use App\Http\Controllers\Admin\ReviewController;
 use App\Http\Controllers\Admin\SupportChatController as AdminSupportChatController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\VoucherController;
+use App\Http\Controllers\AccountAddressController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\NewsController;
 use App\Http\Controllers\StorefrontController;
@@ -31,6 +32,18 @@ Route::middleware('auth')->group(function () {
     Route::get('/account', [AuthController::class, 'profile'])->name('account.profile');
     Route::put('/account', [AuthController::class, 'updateProfile'])->name('account.profile.update');
     Route::put('/account/password', [AuthController::class, 'updatePassword'])->name('account.password.update');
+
+    Route::get('/account/addresses', [AccountAddressController::class, 'index'])->name('account.addresses.index');
+    Route::post('/account/addresses', [AccountAddressController::class, 'store'])->name('account.addresses.store');
+    Route::match(['put', 'patch'], '/account/addresses/{address}', [AccountAddressController::class, 'update'])
+        ->whereNumber('address')
+        ->name('account.addresses.update');
+    Route::delete('/account/addresses/{address}', [AccountAddressController::class, 'destroy'])
+        ->whereNumber('address')
+        ->name('account.addresses.destroy');
+    Route::match(['patch', 'post'], '/account/addresses/{address}/default', [AccountAddressController::class, 'setDefault'])
+        ->whereNumber('address')
+        ->name('account.addresses.default');
 });
 
 Route::redirect('/', '/shop');
@@ -61,6 +74,16 @@ Route::post('/checkout/voucher/remove', [StorefrontController::class, 'removeVou
     ->middleware('throttle:20,1')
     ->name('shop.checkout.voucher.remove');
 Route::post('/checkout', [StorefrontController::class, 'placeOrder'])->name('shop.checkout.store');
+Route::get('/checkout/vnpay/return', [StorefrontController::class, 'vnpayReturn'])
+    ->name('shop.checkout.vnpay.return');
+Route::get('/checkout/vnpay/ipn', [StorefrontController::class, 'vnpayIpn'])
+    ->name('shop.checkout.vnpay.ipn');
+Route::post('/checkout/vnpay/{orderCode}/retry', [StorefrontController::class, 'retryVnPay'])
+    ->middleware('throttle:15,1')
+    ->name('shop.checkout.vnpay.retry');
+Route::post('/checkout/vnpay/{orderCode}/cancel', [StorefrontController::class, 'cancelVnPay'])
+    ->middleware('throttle:15,1')
+    ->name('shop.checkout.vnpay.cancel');
 Route::get('/checkout/success', [StorefrontController::class, 'orderConfirmation'])->name('shop.checkout.success');
 
 Route::get('/support-chat', [SupportChatController::class, 'index'])

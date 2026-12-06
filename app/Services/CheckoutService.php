@@ -24,7 +24,8 @@ class CheckoutService
     public function __construct(
         private PromotionPricingService $promotionPricing,
         private ?CartService $cartService = null,
-        private ?GhnShippingService $ghnShipping = null
+        private ?GhnShippingService $ghnShipping = null,
+        private ?AddressBookService $addressBook = null
     ) {}
 
     /**
@@ -415,6 +416,23 @@ class CheckoutService
             // Chỉ xóa các sản phẩm đã đặt hàng trong DB cùng transaction với tạo đơn & trừ tồn kho.
             if (Auth::check()) {
                 $this->cartService()->removeDatabaseItems($purchasedKeys, (int) Auth::id());
+
+                if (! empty($customer['save_address']) && Schema::hasTable('dia_chis')) {
+                    $this->addressBook()->createAddress((int) Auth::id(), [
+                        'ten_nguoi_nhan' => $customer['ten_nguoi_nhan'],
+                        'sdt_nguoi_nhan' => $customer['sdt_nguoi_nhan'],
+                        'dia_chi_chi_tiet' => filled($customer['dia_chi_chi_tiet'] ?? null)
+                            ? $customer['dia_chi_chi_tiet']
+                            : $customer['dia_chi_nguoi_nhan'],
+                        'tinh_thanh' => $customer['tinh_thanh'] ?? null,
+                        'quan_huyen' => $customer['quan_huyen'] ?? null,
+                        'phuong_xa' => $customer['phuong_xa'] ?? null,
+                        'to_province_id' => $customer['to_province_id'] ?? null,
+                        'to_district_id' => $customer['to_district_id'] ?? null,
+                        'to_ward_code' => $customer['to_ward_code'] ?? null,
+                        'is_default' => (bool) ($customer['save_address_default'] ?? $customer['is_default'] ?? false),
+                    ]);
+                }
             }
 
             return [
@@ -424,6 +442,7 @@ class CheckoutService
                 'total_discount' => $quote['total_discount'],
                 'total' => $quote['total'],
                 'payment_method' => $paymentMethod->ten_phuong_thuc,
+                'payment_method_code' => (string) ($paymentMethod->ma_phuong_thuc ?? ''),
                 'purchased_keys' => $purchasedKeys,
             ];
         });
@@ -445,6 +464,204 @@ class CheckoutService
     private function ghnShipping(): GhnShippingService
     {
         return $this->ghnShipping ??= app(GhnShippingService::class);
+    }
+
+    private function addressBook(): AddressBookService
+    {
+        return $this->addressBook ??= app(AddressBookService::class);
+    }
+
+    /**
+     * Xác thực phản hồi VNPay (Return URL / IPN) và cập nhật trạng thái thanh toán nguyên tử.
+     *
+     * @param  array<string, mixed>  $query
+     * @return array<string, mixed>
+     */
+    public function handleVnPayCallback(array $query, VnPayService $vnPayService): array
+    {
+        $verified = $vnPayService->verifyCallback($query);
+
+        if (! $verified['is_valid_signature']) {
+            return [
+                'status' => 'invalid_signature',
+                'rsp_code' => '97',
+                'message' => 'Chữ ký xác thực VNPay không hợp lệ.',
+            ];
+        }
+
+        if ($verified['order_code'] === '') {
+            return [
+                'status' => 'order_not_found',
+                'rsp_code' => '01',
+                'message' => 'Không tìm thấy mã đơn hàng trong phản hồi VNPay.',
+            ];
+        }
+
+        return DB::transaction(function () use ($verified): array {
+            $order = DB::table('don_hangs')
+                ->where('ma_don_hang', $verified['order_code'])
+                ->lockForUpdate()
+                ->first();
+
+            if ($order === null) {
+                return [
+                    'status' => 'order_not_found',
+                    'rsp_code' => '01',
+                    'message' => 'Đơn hàng không tồn tại trong hệ thống.',
+                ];
+            }
+
+            $expectedAmount = (int) round((float) $order->tong_tien);
+            if ($verified['amount'] === null || $verified['amount'] !== $expectedAmount) {
+                return [
+                    'status' => 'amount_mismatch',
+                    'rsp_code' => '04',
+                    'message' => 'Số tiền phản hồi từ VNPay không khớp với giá trị đơn hàng.',
+                    'order' => $order,
+                ];
+            }
+
+            if ((int) $order->trang_thai_thanh_toan === Order::PAYMENT_PAID) {
+                return [
+                    'status' => 'already_paid',
+                    'rsp_code' => '02',
+                    'message' => 'Đơn hàng đã được xác nhận thanh toán.',
+                    'order' => $order,
+                ];
+            }
+
+            if ((int) $order->trang_thai === Order::STATUS_CANCELLED) {
+                return [
+                    'status' => 'order_cancelled',
+                    'rsp_code' => '02',
+                    'message' => 'Đơn hàng đã bị hủy nên không thể ghi nhận thanh toán.',
+                    'order' => $order,
+                ];
+            }
+
+            if (! $verified['is_success']) {
+                return [
+                    'status' => 'payment_failed',
+                    'rsp_code' => '00',
+                    'message' => 'Giao dịch thanh toán VNPay chưa hoàn tất hoặc đã bị hủy.',
+                    'response_code' => $verified['response_code'],
+                    'order' => $order,
+                ];
+            }
+
+            $updateData = [
+                'trang_thai_thanh_toan' => Order::PAYMENT_PAID,
+            ];
+
+            if (Schema::hasColumn('don_hangs', 'cong_thanh_toan')) {
+                $updateData['cong_thanh_toan'] = 'VNPAY';
+            }
+            if (Schema::hasColumn('don_hangs', 'ma_giao_dich_thanh_toan') && filled($verified['transaction_no'])) {
+                $updateData['ma_giao_dich_thanh_toan'] = $verified['transaction_no'];
+            }
+            if (Schema::hasColumn('don_hangs', 'ngay_thanh_toan')) {
+                $updateData['ngay_thanh_toan'] = now();
+            }
+
+            DB::table('don_hangs')
+                ->where('id', $order->id)
+                ->update($updateData);
+
+            if (Schema::hasTable('lich_su_trang_thai_don_hangs')) {
+                DB::table('lich_su_trang_thai_don_hangs')->insert([
+                    'don_hang_id' => $order->id,
+                    'trang_thai' => (int) $order->trang_thai,
+                    'ghi_chu' => 'Đã thanh toán trực tuyến qua VNPay'
+                        .($verified['transaction_no'] ? ' (Mã GD: '.$verified['transaction_no'].')' : ''),
+                    'nguoi_cap_nhat_id' => $order->tai_khoan_id,
+                    'ngay_cap_nhat' => now(),
+                ]);
+            }
+
+            $updatedOrder = DB::table('don_hangs')->where('id', $order->id)->first();
+
+            return [
+                'status' => 'paid',
+                'rsp_code' => '00',
+                'message' => 'Thanh toán VNPay thành công. Đơn hàng của bạn đã được ghi nhận.',
+                'order' => $updatedOrder ?? $order,
+            ];
+        });
+    }
+
+    /**
+     * Hủy an toàn đơn hàng chờ thanh toán online và hoàn lại tồn kho + lượt dùng voucher (chống hoàn trùng).
+     */
+    public function cancelUnpaidOrder(string $orderCode, ?int $actorId = null): bool
+    {
+        return DB::transaction(function () use ($orderCode, $actorId): bool {
+            $order = DB::table('don_hangs')
+                ->where('ma_don_hang', $orderCode)
+                ->lockForUpdate()
+                ->first();
+
+            if (
+                $order === null
+                || (int) $order->trang_thai !== Order::STATUS_PENDING
+                || (int) $order->trang_thai_thanh_toan !== Order::PAYMENT_UNPAID
+            ) {
+                return false;
+            }
+
+            if (Schema::hasTable('chi_tiet_don_hangs')) {
+                $items = DB::table('chi_tiet_don_hangs')
+                    ->where('don_hang_id', $order->id)
+                    ->get();
+
+                $hasVariantCol = Schema::hasColumn('chi_tiet_don_hangs', 'product_variant_id');
+                $hasProductCol = Schema::hasColumn('chi_tiet_don_hangs', 'san_pham_id');
+
+                foreach ($items as $item) {
+                    $qty = max(0, (int) ($item->so_luong ?? 0));
+                    if ($qty === 0) {
+                        continue;
+                    }
+
+                    $variantId = $hasVariantCol ? ($item->product_variant_id ?? null) : null;
+                    $productId = $hasProductCol ? ($item->san_pham_id ?? null) : null;
+
+                    if ($variantId !== null && Schema::hasTable('product_variants')) {
+                        DB::table('product_variants')
+                            ->where('id', $variantId)
+                            ->increment('stock', $qty);
+                    }
+
+                    if ($productId !== null && Schema::hasTable('san_phams')) {
+                        DB::table('san_phams')
+                            ->where('id', $productId)
+                            ->increment('so_luong_ton', $qty);
+                    }
+                }
+            }
+
+            if (! empty($order->voucher_id) && Schema::hasTable('vouchers')) {
+                DB::table('vouchers')
+                    ->where('id', $order->voucher_id)
+                    ->where('da_su_dung', '>', 0)
+                    ->decrement('da_su_dung', 1);
+            }
+
+            DB::table('don_hangs')
+                ->where('id', $order->id)
+                ->update(['trang_thai' => Order::STATUS_CANCELLED]);
+
+            if (Schema::hasTable('lich_su_trang_thai_don_hangs')) {
+                DB::table('lich_su_trang_thai_don_hangs')->insert([
+                    'don_hang_id' => $order->id,
+                    'trang_thai' => Order::STATUS_CANCELLED,
+                    'ghi_chu' => 'Khách hàng hủy đơn chờ thanh toán VNPay.',
+                    'nguoi_cap_nhat_id' => $actorId ?? $order->tai_khoan_id,
+                    'ngay_cap_nhat' => now(),
+                ]);
+            }
+
+            return true;
+        });
     }
 
     /**

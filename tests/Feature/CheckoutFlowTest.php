@@ -24,17 +24,19 @@ class CheckoutFlowTest extends TestCase
 
     public function test_authenticated_user_checkout_prefills_account_and_default_address_and_allows_editing(): void
     {
-        Schema::create('dia_chis', function (Blueprint $table): void {
-            $table->increments('id');
-            $table->unsignedInteger('tai_khoan_id')->nullable();
-            $table->string('ten_nguoi_nhan', 100)->nullable();
-            $table->string('sdt_nguoi_nhan', 15)->nullable();
-            $table->string('tinh_thanh', 100)->nullable();
-            $table->string('quan_huyen', 100)->nullable();
-            $table->string('phuong_xa', 100)->nullable();
-            $table->string('dia_chi_chi_tiet', 255)->nullable();
-            $table->boolean('mac_dinh')->default(false);
-        });
+        if (! Schema::hasTable('dia_chis')) {
+            Schema::create('dia_chis', function (Blueprint $table): void {
+                $table->increments('id');
+                $table->unsignedInteger('tai_khoan_id')->nullable();
+                $table->string('ten_nguoi_nhan', 100)->nullable();
+                $table->string('sdt_nguoi_nhan', 15)->nullable();
+                $table->string('tinh_thanh', 100)->nullable();
+                $table->string('quan_huyen', 100)->nullable();
+                $table->string('phuong_xa', 100)->nullable();
+                $table->string('dia_chi_chi_tiet', 255)->nullable();
+                $table->boolean('mac_dinh')->default(false);
+            });
+        }
 
         $account = $this->createCustomerAccount('prefill@example.test', 'Nguyễn Văn Prefill', '0901234567');
         DB::table('dia_chis')->insert([
