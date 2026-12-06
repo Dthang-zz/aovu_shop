@@ -3,6 +3,11 @@
 @section('eyebrow','AOVU / THANH TOÁN')
 @section('page_heading','Thanh toán chuyển khoản')
 @section('page_subtitle','Khung giao diện hướng dẫn thanh toán chuyển khoản.')
+
+@push('styles')
+    @include('partials.storefront-bootstrap')
+@endpush
+
 @section('content')
     @php
         $transfer = $confirmation['bank_transfer'];

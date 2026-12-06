@@ -3,6 +3,11 @@
 @section('eyebrow','AOVU / MY ACCOUNT')
 @section('page_heading','My account')
 @section('page_subtitle','Khung giao diện quản lý tài khoản khách hàng.')
+
+@push('styles')
+    @include('partials.storefront-bootstrap')
+@endpush
+
 @section('content')
 <h3 class="mb-1">Hồ sơ tài khoản</h3><p class="text-muted mb-4">Cập nhật thông tin liên hệ và mật khẩu.</p>
 @if($errors->any())<div class="alert alert-danger"><ul class="mb-0 pl-3">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif

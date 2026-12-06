@@ -3,6 +3,11 @@
 @section('eyebrow','AOVU / SẢN PHẨM')
 @section('page_heading','Chi tiết sản phẩm')
 @section('page_subtitle','Khám phá thông tin, chất liệu, màu sắc và kích cỡ của sản phẩm bạn yêu thích.')
+
+@push('styles')
+    @include('partials.storefront-bootstrap')
+@endpush
+
 @section('content')
     @php
         $hasVariants = $variants->isNotEmpty();

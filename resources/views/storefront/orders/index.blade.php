@@ -1,8 +1,12 @@
-@extends('layouts.storefront')
+@extends('layouts.client')
 
 @section('title', 'Lịch sử đơn hàng')
+@section('eyebrow', 'AOVU / ĐƠN HÀNG CỦA TÔI')
+@section('page_heading', 'Lịch sử đơn hàng')
+@section('page_subtitle', 'Theo dõi tiến độ xử lý, trạng thái giao nhận và đánh giá sản phẩm đã mua.')
 
-@section('styles')
+@push('styles')
+    @include('partials.storefront-bootstrap')
     <style>
         .orders-page { max-width: 1080px; margin: 0 auto; }
         .order-filter-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
@@ -69,7 +73,7 @@
             .order-filter-pill { padding: 7px 12px; font-size: 12px; }
         }
     </style>
-@endsection
+@endpush
 
 @section('content')
     <div class="orders-page">

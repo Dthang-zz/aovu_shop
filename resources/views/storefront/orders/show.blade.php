@@ -1,8 +1,12 @@
-@extends('layouts.storefront')
+@extends('layouts.client')
 
 @section('title', 'Đơn hàng #' . $order->ma_don_hang)
+@section('eyebrow', 'AOVU / CHI TIẾT ĐƠN HÀNG')
+@section('page_heading', 'Đơn hàng #' . $order->ma_don_hang)
+@section('page_subtitle', 'Theo dõi chi tiết sản phẩm, trạng thái vận chuyển và thanh toán.')
 
-@section('styles')
+@push('styles')
+    @include('partials.storefront-bootstrap')
     <style>
         .order-detail-page { max-width: 1100px; margin: 0 auto; }
         .detail-panel {
@@ -118,7 +122,7 @@
             .detail-panel { padding: 16px; }
         }
     </style>
-@endsection
+@endpush
 
 @section('content')
     <div class="order-detail-page">

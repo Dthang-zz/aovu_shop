@@ -3,6 +3,11 @@
 @section('eyebrow','AOVU / ĐƠN HÀNG')
 @section('page_heading','Cảm ơn bạn đã mua hàng')
 @section('page_subtitle','Khung giao diện xác nhận đặt hàng thành công.')
+
+@push('styles')
+    @include('partials.storefront-bootstrap')
+@endpush
+
 @section('content')
     <div class="card storefront-card mx-auto text-center" style="max-width:640px">
         <div class="card-body py-5">

@@ -5,6 +5,7 @@
 @section('page_subtitle', 'Kiểm tra sản phẩm, điều chỉnh số lượng và tiến hành đặt hàng.')
 
 @push('styles')
+    @include('partials.storefront-bootstrap')
     <style>
         .cart-item-thumb {
             width: 68px;

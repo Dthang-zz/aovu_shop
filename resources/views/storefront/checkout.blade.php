@@ -3,6 +3,11 @@
 @section('eyebrow','AOVU / THANH TOÁN')
 @section('page_heading','Hoàn tất đơn hàng')
 @section('page_subtitle','Khung giao diện thanh toán.')
+
+@push('styles')
+    @include('partials.storefront-bootstrap')
+@endpush
+
 @section('content')
     @php
         $lines = $quote['lines'] ?? [];
