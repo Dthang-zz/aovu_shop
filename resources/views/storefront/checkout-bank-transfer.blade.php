@@ -87,8 +87,13 @@
             </div>
 
             <div class="bank-actions">
-                <a href="{{ route('shop.products.index') }}" class="bank-action-link bank-action-primary">Tiếp tục mua sắm</a>
-                <a href="{{ route('shop.products.index') }}" class="bank-action-link bank-action-secondary">Về cửa hàng</a>
+                @auth
+                    <a href="{{ route('account.orders.index') }}" class="bank-action-link bank-action-primary">Lịch sử đơn hàng</a>
+                    <a href="{{ route('shop.products.index') }}" class="bank-action-link bank-action-secondary">Về cửa hàng</a>
+                @else
+                    <a href="{{ route('shop.products.index') }}" class="bank-action-link bank-action-primary">Tiếp tục mua sắm</a>
+                    <a href="{{ route('shop.products.index') }}" class="bank-action-link bank-action-secondary">Về cửa hàng</a>
+                @endauth
             </div>
         </section>
     </div>

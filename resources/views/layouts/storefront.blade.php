@@ -76,9 +76,30 @@
                     <span id="header-cart-count" class="cart-badge {{ $headerCartCount > 0 ? '' : 'd-none' }}">{{ $headerCartCount }}</span>
                 </a>
                 @auth
-                    <a class="auth-link" href="{{ route('account.addresses.index') }}" title="Sổ địa chỉ">Sổ địa chỉ</a>
-                    <a class="auth-link" href="{{ route('account.profile') }}">{{ auth()->user()->ho_ten }}</a>
-                    <form method="POST" action="{{ route('logout') }}" class="d-inline">@csrf<button type="submit" class="btn btn-sm btn-outline-dark">Đăng xuất</button></form>
+                    <a class="auth-link" href="{{ route('account.orders.index') }}" title="Lịch sử đơn hàng">Đơn hàng của tôi</a>
+                    <div class="dropdown">
+                        <a class="btn btn-sm btn-outline-dark dropdown-toggle font-weight-bold" href="#" id="accountDropdown" role="button" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                            <i class="far fa-user mr-1"></i>{{ auth()->user()->ho_ten }}
+                        </a>
+                        <div class="dropdown-menu dropdown-menu-right shadow-sm border" aria-labelledby="accountDropdown">
+                            <a class="dropdown-item" href="{{ route('account.orders.index') }}">
+                                <i class="fas fa-receipt text-muted mr-2"></i>Lịch sử đơn hàng
+                            </a>
+                            <a class="dropdown-item" href="{{ route('account.addresses.index') }}">
+                                <i class="fas fa-map-marker-alt text-muted mr-2"></i>Sổ địa chỉ
+                            </a>
+                            <a class="dropdown-item" href="{{ route('account.profile') }}">
+                                <i class="fas fa-user-cog text-muted mr-2"></i>Hồ sơ tài khoản
+                            </a>
+                            <div class="dropdown-divider"></div>
+                            <form method="POST" action="{{ route('logout') }}" class="m-0">
+                                @csrf
+                                <button type="submit" class="dropdown-item text-danger">
+                                    <i class="fas fa-sign-out-alt mr-2"></i>Đăng xuất
+                                </button>
+                            </form>
+                        </div>
+                    </div>
                 @else
                     <a class="auth-link" href="{{ route('login') }}">Đăng nhập</a>
                     <a class="btn btn-sm btn-dark px-3" href="{{ route('register') }}">Đăng ký</a>
@@ -101,7 +122,7 @@
             <div class="row footer-columns">
                 <div class="col-md-4 mb-3"><div class="footer-brand">AOVU</div><p class="footer-note mt-3">Phong cách của bạn. Lựa chọn của bạn. AOVU mang đến những thiết kế dễ mặc, hiện đại và dành cho mỗi ngày.</p><div class="mt-3"><a class="mr-3" href="#"><i class="fab fa-facebook-f"></i></a><a class="mr-3" href="#"><i class="fab fa-instagram"></i></a><a href="#"><i class="fab fa-tiktok"></i></a></div></div>
                 <div class="col-md-3 footer-links"><div class="footer-title">Khám phá</div><a href="{{ route('shop.products.index') }}">Tất cả sản phẩm</a><a href="{{ route('news.index') }}">Tin tức & bài viết</a><a href="{{ route('shop.cart') }}">Giỏ hàng</a></div>
-                <div class="col-md-2 footer-links"><div class="footer-title">Tài khoản</div><a href="{{ route('login') }}">Đăng nhập</a><a href="{{ route('register') }}">Tạo tài khoản</a></div>
+                <div class="col-md-2 footer-links"><div class="footer-title">Tài khoản</div>@auth<a href="{{ route('account.orders.index') }}">Lịch sử đơn hàng</a><a href="{{ route('account.addresses.index') }}">Sổ địa chỉ</a><a href="{{ route('account.profile') }}">Hồ sơ tài khoản</a>@else<a href="{{ route('login') }}">Đăng nhập</a><a href="{{ route('register') }}">Tạo tài khoản</a>@endauth</div>
                 <div class="col-md-3"><div class="footer-title">Hỗ trợ khách hàng</div><p class="footer-note">Cần trợ giúp về đơn hàng hoặc sản phẩm? Hãy liên hệ với đội ngũ AOVU để được hỗ trợ.</p><p class="footer-note"><i class="fas fa-envelope mr-2"></i> support@aovu.vn</p></div>
             </div>
             <hr style="border-color:#33414d"><div class="d-flex justify-content-between flex-wrap footer-note"><span>© {{ date('Y') }} AOVU Shop. All rights reserved.</span><span>Thanh toán an toàn · Hỗ trợ tận tâm</span></div>

@@ -17,7 +17,12 @@
                 </p>
             @endif
             <p class="h5">Tổng thanh toán: <strong class="text-primary">{{ number_format($confirmation['total'], 0, ',', '.') }} ₫</strong></p>
-            <a href="{{ route('shop.products.index') }}" class="btn btn-primary mt-3">Tiếp tục mua sắm</a>
+            <div class="mt-3 d-flex justify-content-center flex-wrap" style="gap: 10px;">
+                @auth
+                    <a href="{{ route('account.orders.index') }}" class="btn btn-outline-dark">Xem lịch sử đơn hàng</a>
+                @endauth
+                <a href="{{ route('shop.products.index') }}" class="btn btn-primary">Tiếp tục mua sắm</a>
+            </div>
         </div>
     </div>
 @endsection

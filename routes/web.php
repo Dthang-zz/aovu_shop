@@ -15,6 +15,7 @@ use App\Http\Controllers\Admin\SupportChatController as AdminSupportChatControll
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\VoucherController;
 use App\Http\Controllers\AccountAddressController;
+use App\Http\Controllers\AccountOrderController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\NewsController;
 use App\Http\Controllers\StorefrontController;
@@ -44,6 +45,24 @@ Route::middleware('auth')->group(function () {
     Route::match(['patch', 'post'], '/account/addresses/{address}/default', [AccountAddressController::class, 'setDefault'])
         ->whereNumber('address')
         ->name('account.addresses.default');
+
+    Route::get('/orders', [AccountOrderController::class, 'index'])->name('account.orders.index');
+    Route::get('/tai-khoan/don-hang', [AccountOrderController::class, 'index'])->name('account.orders.vn');
+    Route::get('/orders/{order}', [AccountOrderController::class, 'show'])
+        ->whereNumber('order')
+        ->name('account.orders.show');
+    Route::post('/orders/{order}/cancel', [AccountOrderController::class, 'cancel'])
+        ->whereNumber('order')
+        ->middleware('throttle:20,1')
+        ->name('account.orders.cancel');
+    Route::post('/orders/{order}/confirm-received', [AccountOrderController::class, 'confirmReceived'])
+        ->whereNumber('order')
+        ->middleware('throttle:20,1')
+        ->name('account.orders.confirm-received');
+    Route::post('/orders/{order}/reviews', [AccountOrderController::class, 'storeReview'])
+        ->whereNumber('order')
+        ->middleware('throttle:20,1')
+        ->name('account.orders.reviews.store');
 });
 
 Route::redirect('/', '/shop');

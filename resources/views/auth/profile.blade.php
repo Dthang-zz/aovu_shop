@@ -13,6 +13,13 @@
 <hr class="my-4">
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
+        <h5 class="mb-0">Lịch sử đơn hàng</h5>
+        <small class="text-muted">Theo dõi trạng thái đơn, nhận hàng & đánh giá sản phẩm</small>
+    </div>
+    <a href="{{ route('account.orders.index') }}" class="btn btn-sm btn-dark">Xem đơn hàng</a>
+</div>
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
         <h5 class="mb-0">Sổ địa chỉ giao hàng</h5>
         <small class="text-muted">Quản lý địa chỉ nhận hàng & địa chỉ mặc định</small>
     </div>
