@@ -25,11 +25,24 @@ return new class extends Migration
         }
 
         if (! Schema::hasTable('chi_tiet_gio_hangs')) {
-            Schema::create('chi_tiet_gio_hangs', function (Blueprint $table) use ($productIdIsUnsigned): void {
+            $cartIdDef = collect(Schema::getColumns('gio_hangs'))->firstWhere('name', 'id');
+            $cartIdType = strtolower((string) ($cartIdDef['type'] ?? 'bigint'));
+            $cartIdIsBigInt = str_contains($cartIdType, 'bigint');
+            $cartIdIsUnsigned = str_contains($cartIdType, 'unsigned');
+
+            Schema::create('chi_tiet_gio_hangs', function (Blueprint $table) use ($productIdIsUnsigned, $cartIdIsBigInt, $cartIdIsUnsigned): void {
                 $table->id();
-                $table->foreignId('gio_hang_id')
-                    ->constrained('gio_hangs')
-                    ->cascadeOnDelete();
+                if ($cartIdIsBigInt) {
+                    $table->foreignId('gio_hang_id')
+                        ->constrained('gio_hangs')
+                        ->cascadeOnDelete();
+                } else {
+                    $table->integer('gio_hang_id', unsigned: $cartIdIsUnsigned);
+                    $table->foreign('gio_hang_id')
+                        ->references('id')
+                        ->on('gio_hangs')
+                        ->cascadeOnDelete();
+                }
                 $table->integer('san_pham_id', unsigned: $productIdIsUnsigned)->nullable();
                 $table->foreignId('product_variant_id')
                     ->nullable()

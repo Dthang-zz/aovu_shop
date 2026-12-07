@@ -79,6 +79,10 @@
         </div>
         <div class="account-shortcuts">
             @if($isAdmin)<a href="{{ route('admin.dashboard') }}">Vào trang quản trị</a>@endif
+            @if(Route::has('account.orders.index'))<a href="{{ route('account.orders.index') }}">Đơn hàng của tôi</a>@endif
+            @if(Route::has('account.addresses.index'))<a href="{{ route('account.addresses.index') }}">Sổ địa chỉ</a>@endif
+            @if(Route::has('wishlist.index'))<a href="{{ route('wishlist.index') }}">Yêu thích</a>@endif
+            @if(Route::has('loyalty.index'))<a href="{{ route('loyalty.index') }}">Tích điểm đổi quà</a>@endif
             <a href="{{ route('shop.products.index') }}">Tiếp tục mua sắm</a>
             <form class="account-logout" method="POST" action="{{ route('logout') }}">@csrf<button type="submit">Đăng xuất</button></form>
         </div>

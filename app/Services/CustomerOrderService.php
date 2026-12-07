@@ -372,6 +372,8 @@ class CustomerOrderService
                 ]);
             }
 
+            $this->awardLoyaltyPoints($lockedOrder, $accountId);
+
             return DB::table('don_hangs')->where('id', $lockedOrder->id)->first();
         });
     }
@@ -856,5 +858,44 @@ class CustomerOrderService
         return Str::startsWith($imagePath, ['http://', 'https://'])
             ? $imagePath
             : Storage::disk('public')->url($imagePath);
+    }
+
+    /**
+     * Cộng điểm thưởng cho tài khoản khi đơn hàng hoàn thành (1 điểm / 10.000₫, tối đa 1 lần/đơn).
+     */
+    private function awardLoyaltyPoints(object $order, int $accountId): void
+    {
+        if (! Schema::hasTable('doi_diem_lich_sus') || ! Schema::hasColumn('tai_khoans', 'diem_tich_luy')) {
+            return;
+        }
+
+        $points = (int) floor(((float) ($order->tong_tien ?? 0)) / 10000);
+        if ($points <= 0) {
+            return;
+        }
+
+        $alreadyAwarded = DB::table('doi_diem_lich_sus')
+            ->where('tai_khoan_id', $accountId)
+            ->where('don_hang_id', $order->id)
+            ->where('loai', 'earn')
+            ->exists();
+
+        if ($alreadyAwarded) {
+            return;
+        }
+
+        DB::table('tai_khoans')
+            ->where('id', $accountId)
+            ->increment('diem_tich_luy', $points);
+
+        DB::table('doi_diem_lich_sus')->insert([
+            'tai_khoan_id' => $accountId,
+            'diem_thay_doi' => $points,
+            'loai' => 'earn',
+            'mo_ta' => 'Tích điểm từ đơn hàng '.$order->ma_don_hang,
+            'don_hang_id' => $order->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 }

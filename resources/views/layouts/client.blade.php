@@ -502,11 +502,17 @@
             <a href="{{ route('home') }}" class="{{ request()->routeIs('home') ? 'active' : '' }}">TRANG CHỦ</a>
             <a href="{{ route('shop.products.index') }}"
                 class="{{ request()->routeIs('shop.products.*') ? 'active' : '' }}">SẢN PHẨM</a>
-            <a href="{{ Route::has('news.index') ? route('news.index') : '#' }}">TIN TỨC</a>
+            <a href="{{ Route::has('promotions.index') ? route('promotions.index') : '#' }}"
+                class="{{ request()->routeIs('promotions.*') ? 'active' : '' }}">KHUYẾN MÃI</a>
+            <a href="{{ Route::has('news.index') ? route('news.index') : '#' }}"
+                class="{{ request()->routeIs('news.*') ? 'active' : '' }}">TIN TỨC</a>
             <a href="{{ url('/lien-he') }}">LIÊN HỆ</a>
         </nav>
         <div class="aovu-actions">
+            <a class="aovu-action" href="{{ Route::has('wishlist.index') ? route('wishlist.index') : '#' }}">YÊU THÍCH</a>
             @auth
+                <a class="aovu-action" style="text-transform:uppercase" href="{{ Route::has('account.orders.index') ? route('account.orders.index') : '#' }}">Lịch sử đơn hàng</a>
+                <a class="aovu-action" href="{{ Route::has('loyalty.index') ? route('loyalty.index') : '#' }}">TÍCH ĐIỂM</a>
                 <a class="aovu-action account" href="{{ route('account.profile') }}">TÀI KHOẢN</a>
                 @if(auth()->user()->isAdmin())
                     <a class="aovu-action aovu-admin-link" href="{{ route('admin.dashboard') }}">QUẢN TRỊ</a>
@@ -531,9 +537,13 @@
         <nav class="aovu-mobile-nav" id="aovuMobileNav" aria-label="Menu di động">
             <a href="{{ route('home') }}">TRANG CHỦ</a>
             <a href="{{ route('shop.products.index') }}">SẢN PHẨM</a>
+            <a href="{{ Route::has('promotions.index') ? route('promotions.index') : '#' }}">KHUYẾN MÃI</a>
             <a href="{{ Route::has('news.index') ? route('news.index') : '#' }}">TIN TỨC</a>
+            <a href="{{ Route::has('wishlist.index') ? route('wishlist.index') : '#' }}">SẢN PHẨM YÊU THÍCH</a>
             <a href="{{ url('/lien-he') }}">LIÊN HỆ</a>
             @auth
+                <a href="{{ Route::has('account.orders.index') ? route('account.orders.index') : '#' }}">LỊCH SỬ ĐƠN HÀNG</a>
+                <a href="{{ Route::has('loyalty.index') ? route('loyalty.index') : '#' }}">TÍCH ĐIỂM ĐỔI QUÀ</a>
                 <a href="{{ route('account.profile') }}">TÀI KHOẢN CỦA TÔI</a>
                 @if(auth()->user()->isAdmin())<a href="{{ route('admin.dashboard') }}">TRANG QUẢN TRỊ</a>@endif
                 <form method="POST" action="{{ route('logout') }}">@csrf<button type="submit">ĐĂNG XUẤT</button></form>

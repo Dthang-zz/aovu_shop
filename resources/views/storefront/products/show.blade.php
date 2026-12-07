@@ -68,9 +68,47 @@
                     <div class="product-actions"><button type="submit" class="btn-add" {{ (int)$product->so_luong_ton < 1 ? 'disabled' : '' }}>Thêm vào giỏ hàng</button><a class="btn-back" href="{{ route('shop.products.index') }}">Tiếp tục mua sắm</a></div>
                 </form>
             @endif
+            <form method="POST" action="{{ route('wishlist.toggle', $product) }}" style="margin-top:12px">
+                @csrf
+                <button type="submit" class="btn-back" style="width:100%;background:#fff;cursor:pointer">♡ Thêm / Bỏ khỏi danh sách yêu thích</button>
+            </form>
         </div>
     </div>
     <section class="product-extra"><h2>Thông tin sản phẩm</h2><div class="product-extra-grid"><div><span>Chất liệu</span><strong>{{ $product->chat_lieu ?: 'Đang cập nhật' }}</strong></div><div><span>Mã sản phẩm</span><strong>{{ $product->ma_san_pham }}</strong></div><div><span>Hướng dẫn sử dụng</span><strong>{{ $product->huong_dan_su_dung ?: 'Xem hướng dẫn trên nhãn sản phẩm' }}</strong></div></div></section>
+    <section class="product-extra" aria-labelledby="product-reviews-heading">
+        <h2 id="product-reviews-heading">Đánh giá sản phẩm ({{ (int) ($reviewSummary->total ?? 0) }})</h2>
+        @if ((int) ($reviewSummary->total ?? 0) > 0)
+            <div style="margin:12px 0 20px;font-size:15px;color:#30394a">
+                <span class="stars">★</span>
+                <strong>{{ number_format((float) $reviewSummary->average_rating, 1, ',', '.') }}</strong> / 5
+                <span style="color:#7d8798">({{ number_format((int) $reviewSummary->total) }} đánh giá)</span>
+            </div>
+            <div style="display:grid;gap:14px">
+                @foreach ($reviews as $review)
+                    <article style="background:#fff;border:1px solid #e8edf5;border-radius:14px;padding:18px">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px">
+                            <div>
+                                <strong style="font-size:14px">{{ $review->customer_name ?: 'Khách hàng' }}</strong>
+                                <div class="stars" style="font-size:13px">{{ str_repeat('★', (int) $review->so_sao) }}{{ str_repeat('☆', max(0, 5 - (int) $review->so_sao)) }}</div>
+                            </div>
+                            <small style="color:#8992a1">{{ $review->ngay_dang ? \Illuminate\Support\Carbon::parse($review->ngay_dang)->format('d/m/Y') : '' }}</small>
+                        </div>
+                        @if ($review->noi_dung)
+                            <p style="margin:0;color:#354054;font-size:14px;line-height:1.65">{{ $review->noi_dung }}</p>
+                        @endif
+                        @if (!empty($review->phan_hoi))
+                            <div style="margin-top:12px;padding:12px 14px;background:#f5f7fb;border-radius:10px;font-size:13px">
+                                <strong style="color:#164de0">Phản hồi từ AOVU Shop:</strong>
+                                <p style="margin:4px 0 0;color:#354054">{{ $review->phan_hoi }}</p>
+                            </div>
+                        @endif
+                    </article>
+                @endforeach
+            </div>
+        @else
+            <p style="color:#7d8798;font-size:14px;margin:10px 0 0">Sản phẩm chưa có đánh giá nào. Sau khi nhận hàng, bạn có thể đánh giá sản phẩm trong mục Lịch sử đơn hàng.</p>
+        @endif
+    </section>
 </div>
 <style>
 .product-detail-wrap{max-width:1240px;margin:30px auto 70px;padding:0 24px;color:#182033}.product-detail-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(420px,.95fr);gap:clamp(32px,6vw,88px);align-items:start}.product-gallery{background:#f6f7fa;border-radius:22px;min-height:540px;display:flex;align-items:center;justify-content:center;overflow:hidden}.product-main-image{width:100%;height:600px;object-fit:contain;mix-blend-mode:multiply}.product-image-empty{width:100%;min-height:400px;display:grid;place-items:center;color:#9aa3b2;font-size:14px}.product-kicker{font-size:11px;letter-spacing:.14em;color:#7d8798;text-transform:uppercase;margin:8px 0 12px}.product-info h1{font:500 clamp(30px,3.5vw,46px) 'Playfair Display',serif;margin:0 0 12px;color:#111827}.product-meta{display:flex;align-items:center;gap:12px;flex-wrap:wrap;color:#8992a1;font-size:12px}.stars{color:#f2a900;letter-spacing:2px}.product-price{font-size:28px;font-weight:700;margin-top:22px;color:#172033}.product-old-price{font-size:12px;color:#929aaa;margin-top:4px}.product-stock{font-size:13px;color:#687386;margin:16px 0}.product-stock strong{color:#16865b}.product-description{font-size:14px;line-height:1.8;color:#697386;padding-bottom:20px;border-bottom:1px solid #edf0f5}.variant-panel{border-top:1px solid #edf0f5;margin-top:22px;padding-top:20px}.variant-panel-heading{display:flex;justify-content:space-between;gap:12px;font-size:13px;margin-bottom:18px}.variant-panel-heading span,.quantity-row>span{color:#8b94a4;font-size:12px}.variant-group{margin:0 0 20px}.variant-group-title{font-size:13px;font-weight:700;margin-bottom:10px;color:#30394a}.variant-options{display:flex;flex-wrap:wrap;gap:9px}.variant-option{border:1px solid #dfe5ef;background:#fff;border-radius:9px;padding:10px 16px;color:#596579;font-size:13px;min-width:54px;transition:.18s}.variant-option:hover{border-color:#2358e8;color:#2358e8}.variant-option.selected{background:#edf3ff;border:1.5px solid #2358e8;color:#164bd7;font-weight:700}.variant-option.unavailable{opacity:.3;text-decoration:line-through;cursor:not-allowed}.variant-selected{background:#f7f9fc;border-radius:10px;padding:12px 14px;color:#7b8494;font-size:12px;margin:4px 0 18px}.quantity-row{display:flex;align-items:center;gap:16px;border-top:1px solid #edf0f5;padding:20px 0;margin-top:8px}.quantity-row label{font-size:13px;font-weight:700}.quantity-control{display:flex;align-items:center;border:1px solid #e2e7f0;border-radius:30px;overflow:hidden}.quantity-control button{border:0;background:#f5f7fb;width:34px;height:34px;color:#485469;font-size:18px}.quantity-control input{width:42px;height:34px;border:0;text-align:center;outline:none;font-size:13px;-moz-appearance:textfield}.quantity-control input::-webkit-inner-spin-button{display:none}.product-actions{display:flex;gap:10px;margin-top:10px}.btn-add,.btn-back{min-height:48px;border-radius:30px;display:flex;align-items:center;justify-content:center;padding:0 22px;font-size:12px;font-weight:700;letter-spacing:.03em}.btn-add{flex:1;background:#1954ed;color:white;border:1px solid #1954ed}.btn-add:disabled{opacity:.45;cursor:not-allowed}.btn-back{border:1px solid #dfe5ef;color:#526078}.variant-error{color:#d13d4b;font-size:12px}.product-extra{border-top:1px solid #edf0f5;margin-top:70px;padding-top:28px}.product-extra h2{font:500 26px 'Playfair Display',serif}.product-extra-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.product-extra-grid div{background:#f7f8fb;border-radius:12px;padding:18px}.product-extra-grid span,.product-extra-grid strong{display:block}.product-extra-grid span{font-size:11px;color:#8992a1;margin-bottom:8px}.product-extra-grid strong{font-size:13px;font-weight:600;line-height:1.6}@media(max-width:800px){.product-detail-grid{grid-template-columns:1fr}.product-gallery{min-height:340px}.product-main-image{height:390px}.product-info{min-width:0}.product-extra-grid{grid-template-columns:1fr}.product-actions{flex-direction:column}.btn-add,.btn-back{width:100%}}

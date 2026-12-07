@@ -6,12 +6,23 @@ use Illuminate\Database\Eloquent\Model;
 
 class Review extends Model
 {
+    public const STATUS_VISIBLE = 1;
+
+    public const STATUS_HIDDEN = 0;
+
     protected $table = 'danh_gias';
 
     public $timestamps = false;
 
     protected $fillable = [
+        'san_pham_id',
+        'tai_khoan_id',
+        'chi_tiet_don_hang_id',
+        'so_sao',
+        'noi_dung',
         'phan_hoi',
+        'ngay_dang',
+        'trang_thai',
     ];
 
     protected function casts(): array

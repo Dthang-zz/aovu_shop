@@ -8,6 +8,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (Schema::hasTable('tai_khoans')) {
+            return;
+        }
+
         Schema::create('tai_khoans', function (Blueprint $table) {
             $table->increments('id');
 

@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\AccountAddressController;
+use App\Http\Controllers\AccountOrderController;
 use App\Http\Controllers\Admin\BannerController;
 use App\Http\Controllers\Admin\CategoryController;
 use App\Http\Controllers\Admin\DashboardController;
@@ -15,10 +17,13 @@ use App\Http\Controllers\Admin\SupportChatController as AdminSupportChatControll
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\VoucherController;
 use App\Http\Controllers\Auth\AuthController;
+use App\Http\Controllers\LoyaltyController;
 use App\Http\Controllers\NewsController;
+use App\Http\Controllers\PromotionPageController;
 use App\Http\Controllers\StorefrontController;
-use App\Models\Product;
 use App\Http\Controllers\SupportChatController;
+use App\Http\Controllers\WishlistController;
+use App\Models\Product;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('guest')->group(function () {
@@ -32,6 +37,35 @@ Route::middleware('auth')->group(function () {
     Route::get('/account', [AuthController::class, 'profile'])->name('account.profile');
     Route::put('/account', [AuthController::class, 'updateProfile'])->name('account.profile.update');
     Route::put('/account/password', [AuthController::class, 'updatePassword'])->name('account.password.update');
+
+    Route::get('/account/addresses', [AccountAddressController::class, 'index'])->name('account.addresses.index');
+    Route::post('/account/addresses', [AccountAddressController::class, 'store'])->name('account.addresses.store');
+    Route::match(['put', 'patch'], '/account/addresses/{address}', [AccountAddressController::class, 'update'])
+        ->name('account.addresses.update');
+    Route::delete('/account/addresses/{address}', [AccountAddressController::class, 'destroy'])
+        ->name('account.addresses.destroy');
+    Route::match(['patch', 'post'], '/account/addresses/{address}/default', [AccountAddressController::class, 'setDefault'])
+        ->name('account.addresses.default');
+
+    Route::get('/orders', [AccountOrderController::class, 'index'])->name('account.orders.index');
+    Route::get('/tai-khoan/don-hang', [AccountOrderController::class, 'index'])->name('account.orders.vn');
+    Route::get('/orders/{order}', [AccountOrderController::class, 'show'])
+        ->whereNumber('order')
+        ->name('account.orders.show');
+    Route::post('/orders/{order}/cancel', [AccountOrderController::class, 'cancel'])
+        ->whereNumber('order')
+        ->name('account.orders.cancel');
+    Route::post('/orders/{order}/confirm-received', [AccountOrderController::class, 'confirmReceived'])
+        ->whereNumber('order')
+        ->name('account.orders.confirm-received');
+    Route::post('/orders/{order}/reviews', [AccountOrderController::class, 'storeReview'])
+        ->whereNumber('order')
+        ->name('account.orders.reviews.store');
+
+    Route::get('/tich-diem', [LoyaltyController::class, 'index'])->name('loyalty.index');
+    Route::post('/tich-diem/doi-qua', [LoyaltyController::class, 'redeem'])
+        ->middleware('throttle:20,1')
+        ->name('loyalty.redeem');
 });
 
 Route::get('/', function () {
@@ -62,6 +96,12 @@ Route::get('/shop/{product}', [StorefrontController::class, 'show'])
     ->name('shop.products.show');
 Route::get('/tin-tuc', [NewsController::class, 'index'])->name('news.index');
 Route::get('/tin-tuc/{slug}', [NewsController::class, 'show'])->name('news.show');
+Route::get('/khuyen-mai', [PromotionPageController::class, 'index'])->name('promotions.index');
+Route::get('/yeu-thich', [WishlistController::class, 'index'])->name('wishlist.index');
+Route::post('/yeu-thich/{product}/toggle', [WishlistController::class, 'toggle'])
+    ->whereNumber('product')
+    ->middleware('throttle:60,1')
+    ->name('wishlist.toggle');
 Route::post('/cart/items', [StorefrontController::class, 'addToCart'])->name('shop.cart.items.store');
 Route::get('/cart', [StorefrontController::class, 'cart'])->name('shop.cart');
 Route::patch('/cart/items/{item}', [StorefrontController::class, 'updateCart'])->name('shop.cart.items.update');
