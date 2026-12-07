@@ -15,7 +15,7 @@ class TaiKhoan extends Authenticatable
     protected $table = 'tai_khoans';
     protected $fillable = [
         'ho_ten', 'anh_dai_dien', 'ngay_sinh', 'email', 'so_dien_thoai',
-        'gioi_tinh', 'mat_khau', 'chuc_vu_id', 'trang_thai', 'ngay_tao',
+        'gioi_tinh', 'size_thuong_mac', 'chieu_cao', 'can_nang', 'phong_cach', 'mat_khau', 'chuc_vu_id', 'trang_thai', 'ngay_tao',
     ];
     protected $hidden = ['mat_khau'];
     protected $rememberTokenName = null;
