@@ -1,506 +1,853 @@
-@extends('layouts.storefront')
+@extends('layouts.client')
 
-@section('title', $activeCategory ? $activeCategory->ten_danh_muc : 'Trang chủ')
+@section('title', 'Sản phẩm thời trang')
+@section('eyebrow', 'AOVU / CỬA HÀNG')
+@section('page_heading', 'Khám phá phong cách của bạn')
+@section('page_subtitle', 'Tìm kiếm những thiết kế phù hợp với cá tính riêng. Lọc theo danh mục, bộ sưu tập, khoảng giá
+    và đánh giá để chọn món đồ yêu thích.')
 
-@section('styles')
-<style>
-    .hero-carousel-wrap {
-        position: relative;
-        overflow: hidden;
-        background: #17212b;
-    }
-    .banner-slide-link {
-        display: block;
-        position: relative;
-        color: #fff;
-        text-decoration: none !important;
-    }
-    .banner-caption-overlay {
-        position: absolute;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        padding: 48px 36px 30px;
-        background: linear-gradient(to top, rgba(16, 24, 32, .76), rgba(16, 24, 32, 0));
-        color: #fff;
-        pointer-events: none;
-    }
-    .banner-caption-overlay .btn {
-        pointer-events: auto;
-    }
-    .category-card {
-        display: flex;
-        flex-direction: column;
-        background: #fff;
-        border: 1px solid #e7e9ec;
-        text-decoration: none !important;
-        color: inherit;
-        height: 100%;
-        transition: transform .22s, box-shadow .22s, border-color .22s;
-        overflow: hidden;
-    }
-    .category-card:hover {
-        transform: translateY(-4px);
-        box-shadow: 0 14px 30px rgba(23, 33, 43, .08);
-        border-color: var(--aovu-accent);
-    }
-    .category-card.is-selected {
-        border-color: var(--aovu-ink);
-        box-shadow: 0 10px 24px rgba(23, 33, 43, .10);
-    }
-    .category-thumb {
-        height: 170px;
-        background: linear-gradient(135deg, #edeae2, #dfdad0);
-        position: relative;
-        overflow: hidden;
-    }
-    .category-thumb img {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        transition: transform .4s;
-    }
-    .category-card:hover .category-thumb img {
-        transform: scale(1.05);
-    }
-    .category-monogram {
-        width: 100%;
-        height: 100%;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        color: var(--aovu-ink);
-        background: linear-gradient(135deg, #efece5, #e2ddd2);
-    }
-    .category-monogram i {
-        font-size: 28px;
-        color: var(--aovu-accent-dark);
-        margin-bottom: 8px;
-    }
-    .category-monogram span {
-        font-size: 11px;
-        letter-spacing: .24em;
-        font-weight: 700;
-        text-transform: uppercase;
-        color: #54606d;
-    }
-    .category-count-pill {
-        position: absolute;
-        top: 10px;
-        right: 10px;
-        background: rgba(23, 33, 43, .82);
-        color: #fff;
-        font-size: 11px;
-        font-weight: 600;
-        padding: 3px 9px;
-        border-radius: 999px;
-    }
-    .category-child-chip {
-        display: inline-block;
-        font-size: 11px;
-        background: #f4f3ef;
-        color: #465362;
-        padding: 2px 8px;
-        border-radius: 999px;
-    }
-    .filter-toolbar {
-        background: #fff;
-        border: 1px solid #e7e9ec;
-        padding: 14px 18px;
-    }
-    .filter-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 6px 14px;
-        font-size: 12px;
-        font-weight: 600;
-        border: 1px solid #dde1e6;
-        color: #313d49;
-        background: #fff;
-        border-radius: 999px;
-        text-decoration: none !important;
-        transition: .18s;
-    }
-    .filter-chip:hover {
-        border-color: var(--aovu-ink);
-        color: var(--aovu-ink);
-    }
-    .filter-chip.is-active {
-        background: var(--aovu-ink);
-        border-color: var(--aovu-ink);
-        color: #fff;
-    }
-    .product-category-tag {
-        font-size: 11px;
-        letter-spacing: .08em;
-        text-transform: uppercase;
-        color: #8a949e;
-        font-weight: 600;
-        margin-bottom: 4px;
-    }
-    @media (max-width: 767.98px) {
-        .banner-caption-overlay {
-            padding: 28px 18px 18px;
-        }
-        .category-thumb {
-            height: 130px;
-        }
-    }
-</style>
-@endsection
+    @push('styles')
+        <style>
+            .shop-page {
+                padding: 10px var(--gutter) 88px;
+                max-width: 1600px;
+                margin: 0 auto
+            }
+
+            .shop-toolbar {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                gap: 18px;
+                margin: 0 0 22px;
+                padding: 18px 0;
+                border-bottom: 1px solid #e9edf4
+            }
+
+            .shop-count {
+                color: #727b8c;
+                font-size: 13px
+            }
+
+            .shop-count strong {
+                color: #171d2a;
+                font-weight: 700
+            }
+
+            .shop-sort {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                color: #687184;
+                font-size: 12px
+            }
+
+            .shop-sort select,
+            .shop-filter select,
+            .shop-filter input {
+                width: 100%;
+                min-height: 44px;
+                padding: 0 13px;
+                border: 1px solid #e0e5ee;
+                border-radius: 10px;
+                background: #fff;
+                color: #202738;
+                outline: none;
+                transition: border-color .2s, box-shadow .2s
+            }
+
+            .shop-sort select {
+                min-width: 190px
+            }
+
+            .shop-filter select:focus,
+            .shop-filter input:focus,
+            .shop-sort select:focus {
+                border-color: #2559e9;
+                box-shadow: 0 0 0 3px #2559e91a
+            }
+
+            .shop-layout {
+                display: grid;
+                grid-template-columns: 265px minmax(0, 1fr);
+                gap: 30px;
+                align-items: start
+            }
+
+            .shop-filter {
+                position: sticky;
+                top: 94px;
+                padding: 22px;
+                border: 1px solid #e8ecf3;
+                border-radius: 18px;
+                background: #fff;
+                box-shadow: 0 12px 34px rgba(24, 39, 75, .045)
+            }
+
+            .shop-filter-head {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                margin-bottom: 20px
+            }
+
+            .shop-filter-head h2 {
+                margin: 0;
+                font: 600 17px Manrope, sans-serif
+            }
+
+            .shop-reset {
+                font-size: 11px;
+                color: #2456d9;
+                text-decoration: underline;
+                text-underline-offset: 3px
+            }
+
+            .shop-field {
+                padding: 17px 0;
+                border-top: 1px solid #edf0f5
+            }
+
+            .shop-field:first-of-type {
+                border-top: 0;
+                padding-top: 0
+            }
+
+            .shop-field label,
+            .shop-field-title {
+                display: block;
+                margin: 0 0 10px;
+                color: #202738;
+                font-size: 12px;
+                font-weight: 700
+            }
+
+            .shop-search {
+                position: relative
+            }
+
+            .shop-search input {
+                padding-left: 40px
+            }
+
+            .shop-search svg {
+                position: absolute;
+                left: 13px;
+                top: 13px;
+                color: #8992a2
+            }
+
+            .shop-price-row {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 8px
+            }
+
+            .shop-price-row input {
+                min-width: 0;
+                padding: 0 9px;
+                font-size: 12px
+            }
+
+            .shop-check-list {
+                display: grid;
+                gap: 8px;
+                max-height: 290px;
+                overflow: auto;
+                padding-right: 4px
+            }
+
+            .shop-category-node { display: grid; gap: 7px; }
+            .shop-category-row { display: flex; align-items: center; gap: 7px; min-height: 25px; }
+            .shop-category-toggle { width: 22px; height: 22px; border: 0; border-radius: 6px; background: #f2f5fa; color: #657087; cursor: pointer; flex: 0 0 22px; }
+            .shop-category-toggle:disabled { visibility: hidden; }
+            .shop-category-row .shop-check { flex: 1; min-width: 0; }
+            .shop-category-children { margin-left: 16px; padding-left: 11px; border-left: 1px solid #e7ebf2; display: grid; gap: 7px; }
+            .shop-category-children[hidden] { display: none; }
+
+            .shop-check {
+                display: flex;
+                align-items: center;
+                gap: 9px;
+                color: #626c7e;
+                font-size: 12px;
+                cursor: pointer
+            }
+
+            .shop-check input {
+                width: 15px;
+                height: 15px;
+                min-height: 0;
+                margin: 0;
+                accent-color: #1552ed
+            }
+
+            .shop-rating-list {
+                display: flex;
+                align-items: center;
+                gap: 5px;
+            }
+
+            .shop-rating-star {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 31px;
+                height: 34px;
+                padding: 0;
+                border: 0;
+                background: transparent;
+                color: #cbd2df;
+                font-size: 27px;
+                line-height: 1;
+                cursor: pointer;
+                transition: color .15s, transform .15s;
+            }
+
+            .shop-rating-star:hover {
+                transform: scale(1.14);
+            }
+
+            .shop-rating-star.is-active,
+            .shop-rating-star.is-hovered {
+                color: #f3a928;
+            }
+
+            .shop-rating-caption {
+                min-height: 18px;
+                margin: 5px 0 0;
+                color: #687184;
+                font-size: 11px;
+            }
+
+            .shop-stars {
+                color: #f3a928;
+                letter-spacing: 1px
+            }
+
+            .shop-filter-actions {
+                display: grid;
+                grid-template-columns: 1fr auto;
+                gap: 9px;
+                padding-top: 18px
+            }
+
+            .shop-apply {
+                min-height: 45px;
+                border: 0;
+                border-radius: 999px;
+                background: #1552ed;
+                color: #fff;
+                font-size: 12px;
+                font-weight: 700;
+                transition: transform .2s, background .2s
+            }
+
+            .shop-apply:hover {
+                background: #0d3fca;
+                transform: translateY(-2px)
+            }
+
+            .shop-clear {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                padding: 0 13px;
+                border: 1px solid #e0e5ee;
+                border-radius: 999px;
+                color: #5d6677;
+                font-size: 12px
+            }
+
+            .shop-active-filters {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+                margin: 0 0 20px
+            }
+
+            .shop-chip {
+                display: inline-flex;
+                align-items: center;
+                gap: 7px;
+                padding: 7px 11px;
+                border-radius: 999px;
+                background: #eff4ff;
+                color: #2452c7;
+                font-size: 11px
+            }
+
+            .shop-chip a {
+                font-weight: 700
+            }
+
+            .shop-grid {
+                display: grid;
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                gap: 34px 20px
+            }
+
+            .shop-card {
+                min-width: 0;
+                position: relative
+            }
+
+            .shop-card-image {
+                position: relative;
+                display: block;
+                overflow: hidden;
+                aspect-ratio: 4/5;
+                border-radius: 14px;
+                background: linear-gradient(145deg, #eef2f8, #dfe6f2)
+            }
+
+            .shop-card-image img {
+                width: 100%;
+                height: 100%;
+                object-fit: cover;
+                transition: transform .7s cubic-bezier(.2, .7, .2, 1)
+            }
+
+            .shop-card:hover .shop-card-image img {
+                transform: scale(1.055)
+            }
+
+            .shop-image-fallback {
+                display: flex;
+                width: 100%;
+                height: 100%;
+                align-items: center;
+                justify-content: center;
+                color: #aab4c5
+            }
+
+            .shop-badge {
+                position: absolute;
+                top: 13px;
+                left: 13px;
+                padding: 7px 10px;
+                border-radius: 999px;
+                background: #fff;
+                color: #1c2a45;
+                font-size: 9px;
+                font-weight: 700;
+                letter-spacing: .08em
+            }
+
+            .shop-card-body {
+                padding: 14px 2px 0
+            }
+
+            .shop-card-category {
+                margin: 0 0 7px;
+                color: #8992a2;
+                font-size: 10px;
+                letter-spacing: .1em;
+                text-transform: uppercase
+            }
+
+            .shop-card-title {
+                display: block;
+                margin: 0;
+                color: #171d2a;
+                font: 600 14px/1.5 Manrope, sans-serif;
+                transition: color .2s
+            }
+
+            .shop-card-title:hover {
+                color: #1552ed
+            }
+
+            .shop-card-rating {
+                display: flex;
+                align-items: center;
+                gap: 7px;
+                margin-top: 8px;
+                color: #7c8594;
+                font-size: 10px
+            }
+
+            .shop-card-rating .shop-stars {
+                font-size: 11px
+            }
+
+            .shop-card-price {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 8px;
+                margin-top: 10px;
+                color: #171d2a;
+                font: 700 14px Manrope, sans-serif
+            }
+
+            .shop-old-price {
+                color: #9aa2af;
+                font-size: 11px;
+                font-weight: 400;
+                text-decoration: line-through
+            }
+
+            .shop-sale {
+                color: #d94a4a;
+                font-size: 10px;
+                font-weight: 700
+            }
+
+            .shop-card-bottom {
+                display: flex;
+                justify-content: space-between;
+                gap: 10px;
+                margin-top: 10px;
+                color: #8a93a2;
+                font-size: 10px
+            }
+
+            .shop-empty {
+                grid-column: 1/-1;
+                padding: 65px 25px;
+                border: 1px dashed #d9e0eb;
+                border-radius: 18px;
+                text-align: center;
+                background: #fafbfe
+            }
+
+            .shop-empty h3 {
+                margin: 0 0 8px;
+                font: 500 24px 'Playfair Display', serif;
+                color: #202738
+            }
+
+            .shop-empty p {
+                margin: 0 0 20px;
+                color: #7c8594;
+                font-size: 13px
+            }
+
+            .shop-empty a {
+                display: inline-flex;
+                padding: 12px 20px;
+                border-radius: 999px;
+                background: #1552ed;
+                color: #fff;
+                font-size: 12px
+            }
+
+            .shop-pagination {
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                gap: 7px;
+                margin-top: 48px
+            }
+
+            .shop-pagination a,
+            .shop-pagination span {
+                display: inline-flex;
+                min-width: 38px;
+                height: 38px;
+                align-items: center;
+                justify-content: center;
+                padding: 0 11px;
+                border: 1px solid #e5e9f0;
+                border-radius: 10px;
+                color: #4d586a;
+                font-size: 12px
+            }
+
+            .shop-pagination .current {
+                border-color: #1552ed;
+                background: #1552ed;
+                color: #fff
+            }
+
+            .shop-pagination .disabled {
+                opacity: .35
+            }
+
+            .shop-pagination a:hover {
+                border-color: #1552ed;
+                color: #1552ed
+            }
+
+            .shop-filter-mobile-title {
+                display: none
+            }
+
+            @media(max-width:1100px) {
+                .shop-grid {
+                    grid-template-columns: repeat(2, minmax(0, 1fr))
+                }
+
+                .shop-layout {
+                    grid-template-columns: 240px minmax(0, 1fr);
+                    gap: 20px
+                }
+            }
+
+            @media(max-width:760px) {
+                .shop-page {
+                    padding-top: 0
+                }
+
+                .shop-layout {
+                    grid-template-columns: 1fr
+                }
+
+                .shop-filter {
+                    position: static
+                }
+
+                .shop-filter-mobile-title {
+                    display: block
+                }
+
+                .shop-toolbar {
+                    align-items: flex-start;
+                    flex-direction: column
+                }
+
+                .shop-sort {
+                    width: 100%;
+                    justify-content: space-between
+                }
+
+                .shop-sort select {
+                    flex: 1;
+                    max-width: 240px
+                }
+
+                .shop-grid {
+                    gap: 27px 13px
+                }
+
+                .shop-filter {
+                    padding: 18px
+                }
+            }
+
+            @media(max-width:420px) {
+                .shop-grid {
+                    grid-template-columns: repeat(2, minmax(0, 1fr))
+                }
+
+                .shop-card-title {
+                    font-size: 12px
+                }
+
+                .shop-card-price {
+                    font-size: 12px
+                }
+
+                .shop-card-bottom {
+                    font-size: 9px
+                }
+            }
+        </style>
+    @endpush
 
 @section('content')
-    {{-- 1. Banner trang chủ --}}
-    @if ($banners->isNotEmpty())
-        <section aria-label="Banner nổi bật" class="mb-4 hero-carousel-wrap">
-            <div id="storefront-banners" class="carousel slide" data-ride="carousel" data-interval="5500">
-                @if ($banners->count() > 1)
-                    <ol class="carousel-indicators">
-                        @foreach ($banners as $banner)
-                            <li data-target="#storefront-banners" data-slide-to="{{ $loop->index }}" @class(['active' => $loop->first])></li>
-                        @endforeach
-                    </ol>
-                @endif
-                <div class="carousel-inner">
-                    @foreach ($banners as $banner)
-                        <div @class(['carousel-item', 'active' => $loop->first])>
-                            @if ($banner->link_url)
-                                <a href="{{ $banner->link_url }}" class="banner-slide-link">
-                            @else
-                                <div class="banner-slide-link">
-                            @endif
-                                <img src="{{ Storage::disk('public')->url($banner->image_path) }}" class="d-block w-100 storefront-banner" alt="{{ $banner->title }}">
-                                <div class="banner-caption-overlay">
-                                    <div class="section-eyebrow mb-1" style="color: var(--aovu-accent);">AOVU · COLLECTION</div>
-                                    <div class="h4 font-weight-bold mb-2 text-white">{{ $banner->title }}</div>
-                                    @if ($banner->link_url)
-                                        <span class="btn btn-sm btn-light rounded-0 font-weight-bold px-3">Khám phá ngay <i class="fas fa-arrow-right ml-1"></i></span>
-                                    @endif
-                                </div>
-                            @if ($banner->link_url)
-                                </a>
-                            @else
-                                </div>
-                            @endif
-                        </div>
-                    @endforeach
-                </div>
-                @if ($banners->count() > 1)
-                    <a class="carousel-control-prev" href="#storefront-banners" role="button" data-slide="prev">
-                        <span class="carousel-control-prev-icon" aria-hidden="true"></span>
-                        <span class="sr-only">Trước</span>
-                    </a>
-                    <a class="carousel-control-next" href="#storefront-banners" role="button" data-slide="next">
-                        <span class="carousel-control-next-icon" aria-hidden="true"></span>
-                        <span class="sr-only">Tiếp</span>
-                    </a>
-                @endif
+    @php
+        $activeCount = collect($filters ?? [])
+            ->except('sort')
+            ->filter(fn($value) => $value !== null && $value !== '')
+            ->count();
+    @endphp
+
+    <div class="shop-page">
+        <div class="shop-toolbar">
+            <div class="shop-count">
+                Hiển thị <strong>{{ $products->firstItem() ?? 0 }}–{{ $products->lastItem() ?? 0 }}</strong>
+                trong tổng số <strong>{{ number_format($products->total()) }}</strong> sản phẩm
             </div>
-        </section>
-    @else
-        <section class="mb-4 p-4 p-md-5" style="background:linear-gradient(120deg,#ebe9e3,#dad6cc);min-height:340px;display:flex;align-items:center;border:1px solid #e2dfd6;">
-            <div class="row align-items-center w-100">
-                <div class="col-md-7 py-3 py-md-4">
-                    <div class="section-eyebrow mb-3">AOVU · NEW SEASON {{ date('Y') }}</div>
-                    <h1 class="display-4 font-weight-bold mb-3" style="font-size:clamp(2rem,5vw,3.8rem);line-height:1.06;color:#17212b;">Mặc chất riêng.<br>Sống theo cách bạn.</h1>
-                    <p class="section-subtitle mb-4" style="max-width:460px;">Khám phá những thiết kế thời trang tinh giản, chất liệu thoáng nhẹ và dễ phối cho mọi khoảnh khắc trong ngày.</p>
-                    <div class="d-flex flex-wrap" style="gap: 10px;">
-                        <a href="#collection" class="btn btn-dark rounded-0 px-4 py-3 font-weight-bold">KHÁM PHÁ BỘ SƯU TẬP <i class="fas fa-arrow-right ml-2"></i></a>
-                        <a href="{{ route('shop.products.index', ['sale' => 1]) }}#collection" class="btn btn-outline-dark rounded-0 px-4 py-3 font-weight-bold">ƯU ĐÃI ĐANG DIỄN RA</a>
+            <label class="shop-sort">
+                <span>Sắp xếp theo</span>
+                <select form="shopFilterForm" name="sort" onchange="this.form.submit()">
+                    <option value="newest" @selected(($sort ?? 'newest') === 'newest')>Mới nhất</option>
+                    <option value="popular" @selected(($sort ?? '') === 'popular')>Phổ biến nhất</option>
+                    <option value="price_asc" @selected(($sort ?? '') === 'price_asc')>Giá: thấp đến cao</option>
+                    <option value="price_desc" @selected(($sort ?? '') === 'price_desc')>Giá: cao đến thấp</option>
+                </select>
+            </label>
+        </div>
+
+        <div class="shop-layout">
+            <form class="shop-filter" id="shopFilterForm" method="GET" action="{{ route('shop.products.index') }}">
+                <div class="shop-filter-head">
+                    <h2>Bộ lọc sản phẩm</h2>
+                    <a class="shop-reset" href="{{ route('shop.products.index') }}">Đặt lại</a>
+                </div>
+
+                <div class="shop-field">
+                    <label for="shopSearch">Tìm kiếm</label>
+                    <div class="shop-search">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="1.8">
+                            <circle cx="11" cy="11" r="7" />
+                            <path d="m20 20-4-4" />
+                        </svg>
+                        <input id="shopSearch" type="search" name="q" value="{{ request('q') }}"
+                            placeholder="Tên hoặc mã sản phẩm...">
                     </div>
                 </div>
-                <div class="col-md-5 text-center d-none d-md-block">
-                    <div style="font-size:clamp(5rem,13vw,10.5rem);font-weight:900;letter-spacing:.14em;color:rgba(23,33,43,.10);user-select:none;">AOVU</div>
-                    <div class="small text-uppercase font-weight-bold" style="letter-spacing:.36em;color:#7b6850;">Made for your everyday</div>
-                </div>
-            </div>
-        </section>
-    @endif
 
-    {{-- 2. Giá trị & Cam kết thương hiệu --}}
-    <div class="shop-benefits">
-        <div class="benefit-item">
-            <i class="fas fa-shipping-fast d-block"></i>
-            <strong>Giao hàng toàn quốc</strong>
-            <span>Miễn phí đơn từ 499.000₫</span>
-        </div>
-        <div class="benefit-item">
-            <i class="fas fa-sync-alt d-block"></i>
-            <strong>Đổi trả trong 7 ngày</strong>
-            <span>Hỗ trợ đổi size nhanh chóng</span>
-        </div>
-        <div class="benefit-item">
-            <i class="fas fa-tshirt d-block"></i>
-            <strong>Thiết kế tuyển chọn</strong>
-            <span>Chất liệu bền đẹp, dễ phối</span>
-        </div>
-        <div class="benefit-item">
-            <i class="fas fa-headset d-block"></i>
-            <strong>Tư vấn tận tâm</strong>
-            <span>CSKH hỗ trợ trực tuyến 24/7</span>
+                <div class="shop-field">
+                    <span class="shop-field-title">Danh mục</span>
+                    <div class="shop-check-list" id="shopCategoryTree">
+                        <label class="shop-check">
+                            <input type="checkbox" id="shopAllCategories" @checked(empty($selectedCategories))>
+                            <span>Tất cả danh mục</span>
+                        </label>
+                        @foreach ($categories as $category)
+                            @include('storefront.products.partials.category-node', ['category' => $category, 'selectedCategories' => $selectedCategories])
+                        @endforeach
+                    </div>
+                </div>
+
+                @if ($collections->isNotEmpty())
+                    <div class="shop-field">
+                        <label for="shopCollection">Bộ sưu tập</label>
+                        <select id="shopCollection" name="collection">
+                            <option value="">Tất cả bộ sưu tập</option>
+                            @foreach ($collections as $collection)
+                                <option value="{{ $collection->id }}" @selected((string) request('collection') === (string) $collection->id)>
+                                    {{ $collection->ten_bo_suu_tap }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                @endif
+
+                <div class="shop-field">
+                    <span class="shop-field-title">Khoảng giá (VNĐ)</span>
+                    <div class="shop-price-row">
+                        <input type="number" name="min_price" min="0" value="{{ request('min_price') }}"
+                            placeholder="Từ">
+                        <input type="number" name="max_price" min="0" value="{{ request('max_price') }}"
+                            placeholder="Đến">
+                    </div>
+                    @error('max_price')
+                        <p style="margin:8px 0 0;color:#c43d48;font-size:11px">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div class="shop-field">
+                    <span class="shop-field-title">Đánh giá khách hàng</span>
+                    <input type="hidden" name="rating" id="shopRatingValue" value="{{ request('rating') }}">
+                    <div class="shop-rating-list" id="shopRatingStars" role="group" aria-label="Lọc theo số sao">
+                        @for ($star = 1; $star <= 5; $star++)
+                            <button class="shop-rating-star {{ (int) request('rating') >= $star ? 'is-active' : '' }}"
+                                type="button" data-rating="{{ $star }}" aria-label="{{ $star }} sao"
+                                aria-pressed="{{ (int) request('rating') === $star ? 'true' : 'false' }}">★</button>
+                        @endfor
+                    </div>
+                    <p class="shop-rating-caption" id="shopRatingCaption">
+                        {{ request('rating') ? 'Đang chọn từ ' . request('rating') . ' sao' : 'Di chuột hoặc nhấn vào số sao muốn lọc' }}
+                    </p>
+                </div>
+
+                <div class="shop-filter-actions">
+                    <button class="shop-apply" type="submit">Áp dụng bộ lọc</button>
+                    <a class="shop-clear" href="{{ route('shop.products.index') }}">Xóa lọc</a>
+                </div>
+            </form>
+
+            <div class="shop-results">
+                @if ($activeCount > 0)
+                    <div class="shop-active-filters">
+                        @if (request('q'))
+                            <span class="shop-chip">Từ khóa: {{ request('q') }} <a
+                                    href="{{ request()->fullUrlWithQuery(['q' => null, 'page' => null]) }}">×</a></span>
+                        @endif
+                        @if (!empty($selectedCategories))
+                            <span class="shop-chip">{{ count($selectedCategories) }} danh mục đã chọn <a
+                                    href="{{ request()->fullUrlWithQuery(['category' => null, 'categories' => null, 'page' => null]) }}">×</a></span>
+                        @endif
+                        @if (request('collection'))
+                            <span class="shop-chip">Bộ sưu tập đã chọn <a
+                                    href="{{ request()->fullUrlWithQuery(['collection' => null, 'page' => null]) }}">×</a></span>
+                        @endif
+                        @if (request('min_price') || request('max_price'))
+                            <span class="shop-chip">Khoảng giá <a
+                                    href="{{ request()->fullUrlWithQuery(['min_price' => null, 'max_price' => null, 'page' => null]) }}">×</a></span>
+                        @endif
+                        @if (request('rating'))
+                            <span class="shop-chip">Từ {{ request('rating') }} sao <a
+                                    href="{{ request()->fullUrlWithQuery(['rating' => null, 'page' => null]) }}">×</a></span>
+                        @endif
+                    </div>
+                @endif
+
+                <div class="shop-grid">
+                    @forelse($products as $product)
+                        @php
+                            $quote = $quotes[$product->id] ?? [
+                                'original_price' => (int) $product->gia_san_pham,
+                                'sale_price' => (int) $product->gia_san_pham,
+                                'discount_percent' => 0,
+                            ];
+                            $imagePath = $product->images->first()?->link_hinh_anh ?: $product->hinh_anh;
+                            $imageUrl = $imagePath
+                                ? (\Illuminate\Support\Str::startsWith($imagePath, ['http://', 'https://'])
+                                    ? $imagePath
+                                    : \Illuminate\Support\Facades\Storage::url($imagePath))
+                                : null;
+                        @endphp
+                        <article class="shop-card">
+                            <a class="shop-card-image" href="{{ route('shop.products.show', $product) }}">
+                                @if ($imageUrl)
+                                    <img src="{{ $imageUrl }}" alt="{{ $product->ten_san_pham }}" loading="lazy"
+                                        onerror="this.style.display='none'">
+                                @else
+                                    <span class="shop-image-fallback">
+                                        <svg width="54" height="54" viewBox="0 0 24 24" fill="none"
+                                            stroke="currentColor" stroke-width="1">
+                                            <path
+                                                d="M16 3.5 20.5 6l-2 4-2-1v12h-9V9l-2 1-2-4 4.5-2.5A4 4 0 0 0 12 6a4 4 0 0 0 4-2.5Z" />
+                                        </svg>
+                                    </span>
+                                @endif
+                                @if ((float) ($quote['discount_percent'] ?? 0) > 0)
+                                    <span
+                                        class="shop-badge">-{{ rtrim(rtrim(number_format($quote['discount_percent'], 1), '0'), '.') }}%</span>
+                                @elseif($product->noi_bat)
+                                    <span class="shop-badge">NỔI BẬT</span>
+                                @endif
+                            </a>
+                            <div class="shop-card-body">
+                                <p class="shop-card-category">{{ $product->category?->ten_danh_muc ?? 'Thời trang AOVU' }}
+                                </p>
+                                <a class="shop-card-title"
+                                    href="{{ route('shop.products.show', $product) }}">{{ $product->ten_san_pham }}</a>
+                                <div class="shop-card-rating">
+                                    <span class="shop-stars">★</span>
+                                    @if ($product->average_rating)
+                                        <span>{{ number_format((float) $product->average_rating, 1) }} ·
+                                            {{ number_format((int) $product->review_count) }} đánh giá</span>
+                                    @else
+                                        <span>Chưa có đánh giá</span>
+                                    @endif
+                                </div>
+                                <div class="shop-card-price">
+                                    <span>{{ number_format((int) $quote['sale_price'], 0, ',', '.') }}₫</span>
+                                    @if ((int) $quote['sale_price'] < (int) $quote['original_price'])
+                                        <span
+                                            class="shop-old-price">{{ number_format((int) $quote['original_price'], 0, ',', '.') }}₫</span>
+                                    @endif
+                                </div>
+                                <div class="shop-card-bottom">
+                                    <span>Đã bán {{ number_format((int) ($product->da_ban ?? 0)) }}</span>
+                                    <span>{{ $product->ma_san_pham }}</span>
+                                </div>
+                            </div>
+                        </article>
+                    @empty
+                        <div class="shop-empty">
+                            <h3>Chưa tìm thấy sản phẩm phù hợp</h3>
+                            <p>Hãy thử thay đổi danh mục, khoảng giá hoặc mức đánh giá để xem thêm sản phẩm.</p>
+                            <a href="{{ route('shop.products.index') }}">Xem tất cả sản phẩm</a>
+                        </div>
+                    @endforelse
+                </div>
+
+                @if ($products->hasPages())
+                    <nav class="shop-pagination" aria-label="Phân trang sản phẩm">
+                        @if ($products->onFirstPage())
+                            <span class="disabled" aria-disabled="true">←</span>
+                        @else
+                            <a href="{{ $products->previousPageUrl() }}" rel="prev" aria-label="Trang trước">←</a>
+                        @endif
+
+                        @foreach ($products->getUrlRange(max(1, $products->currentPage() - 2), min($products->lastPage(), $products->currentPage() + 2)) as $page => $url)
+                            @if ($page === $products->currentPage())
+                                <span class="current" aria-current="page">{{ $page }}</span>
+                            @else
+                                <a href="{{ $url }}">{{ $page }}</a>
+                            @endif
+                        @endforeach
+
+                        @if ($products->hasMorePages())
+                            <a href="{{ $products->nextPageUrl() }}" rel="next" aria-label="Trang sau">→</a>
+                        @else
+                            <span class="disabled" aria-disabled="true">→</span>
+                        @endif
+                    </nav>
+                @endif
+            </div>
         </div>
     </div>
 
-    {{-- 3. Danh mục sản phẩm --}}
-    <section id="categories" class="mb-5">
-        <div class="d-flex align-items-end justify-content-between flex-wrap mb-4">
-            <div>
-                <div class="section-eyebrow mb-2">Danh mục sản phẩm</div>
-                <h2 class="section-heading h3 mb-1">Khám phá theo phong cách</h2>
-                <p class="section-subtitle mb-0">Chọn nhanh dòng trang phục phù hợp với nhu cầu của bạn.</p>
-            </div>
-            <a href="{{ route('shop.products.index') }}#collection" class="small font-weight-bold text-dark mt-2">
-                Xem tất cả sản phẩm <i class="fas fa-arrow-right ml-1"></i>
-            </a>
-        </div>
+    @push('scripts')
+        <script>
+            (() => {
+                const categoryTree = document.getElementById('shopCategoryTree');
+        if (categoryTree) {
+            const allToggle = document.getElementById('shopAllCategories');
+            const updateAllToggle = () => {
+                const checks = [...categoryTree.querySelectorAll('input[name="categories[]"]')];
+                allToggle.checked = checks.length === 0 || checks.every(input => !input.checked);
+            };
+            categoryTree.querySelectorAll('[data-category-toggle]').forEach(button => {
+                button.addEventListener('click', () => {
+                    const children = document.getElementById(button.dataset.categoryToggle);
+                    const expanded = button.getAttribute('aria-expanded') === 'true';
+                    button.setAttribute('aria-expanded', String(!expanded));
+                    button.textContent = expanded ? '+' : '−';
+                    if (children) children.hidden = expanded;
+                });
+            });
+            categoryTree.querySelectorAll('input[name="categories[]"]').forEach(input => {
+                input.addEventListener('change', updateAllToggle);
+            });
+            allToggle?.addEventListener('change', () => {
+                if (allToggle.checked) categoryTree.querySelectorAll('input[name="categories[]"]').forEach(input => input.checked = false);
+            });
+            updateAllToggle();
+        }
 
-        @if ($categories->isNotEmpty())
-            <div class="row">
-                @foreach ($categories as $category)
-                    @php
-                        $isCatActive = $activeCategory && (
-                            $activeCategory->id === $category->id
-                            || $category->children->contains('id', $activeCategory->id)
-                        );
-                    @endphp
-                    <div class="col-6 col-md-4 col-lg-3 mb-4">
-                        <a href="{{ route('shop.products.index', ['category' => $category->id]) }}#collection" @class(['category-card', 'is-selected' => $isCatActive])>
-                            <div class="category-thumb">
-                                @if (! empty($category->cover_image))
-                                    <img src="{{ Storage::disk('public')->url($category->cover_image) }}" alt="{{ $category->ten_danh_muc }}" loading="lazy">
-                                @else
-                                    <div class="category-monogram">
-                                        <i class="fas fa-layer-group"></i>
-                                        <span>AOVU</span>
-                                    </div>
-                                @endif
-                                <span class="category-count-pill">{{ number_format($category->total_products_count ?? 0) }} sp</span>
-                            </div>
-                            <div class="p-3 d-flex flex-column flex-fill">
-                                <div class="font-weight-bold text-dark mb-1">{{ $category->ten_danh_muc }}</div>
-                                @if ($category->children->isNotEmpty())
-                                    <div class="d-flex flex-wrap mt-1 mb-2" style="gap: 4px;">
-                                        @foreach ($category->children->take(3) as $child)
-                                            <span class="category-child-chip">{{ $child->ten_danh_muc }}</span>
-                                        @endforeach
-                                    </div>
-                                @elseif ($category->mo_ta)
-                                    <p class="small text-muted mb-2">{{ \Illuminate\Support\Str::limit($category->mo_ta, 64) }}</p>
-                                @endif
-                                <span class="small font-weight-bold mt-auto" style="color: var(--aovu-accent-dark);">
-                                    Xem bộ sưu tập <i class="fas fa-arrow-right ml-1"></i>
-                                </span>
-                            </div>
-                        </a>
-                    </div>
-                @endforeach
-            </div>
-        @else
-            <div class="bg-white border p-4 text-center text-muted">
-                <i class="fas fa-tags mr-2"></i>Danh mục sản phẩm đang được cập nhật.
-            </div>
-        @endif
-    </section>
+        const container = document.getElementById('shopRatingStars');
+                const valueInput = document.getElementById('shopRatingValue');
+                const caption = document.getElementById('shopRatingCaption');
+                if (!container || !valueInput || !caption) return;
 
-    {{-- 4. Bộ sưu tập & Bộ lọc sản phẩm --}}
-    <section id="collection">
-        @if ($activeCategory && $activeCategory->parent)
-            <nav aria-label="Breadcrumb danh mục" class="small text-muted mb-2">
-                <a href="{{ route('shop.products.index') }}#collection" class="text-muted">Tất cả</a>
-                <span class="mx-1">/</span>
-                <a href="{{ route('shop.products.index', ['category' => $activeCategory->parent->id]) }}#collection" class="text-muted">{{ $activeCategory->parent->ten_danh_muc }}</a>
-                <span class="mx-1">/</span>
-                <span class="text-dark font-weight-bold">{{ $activeCategory->ten_danh_muc }}</span>
-            </nav>
-        @endif
-        <div class="d-flex align-items-end justify-content-between flex-wrap mb-3">
-            <div>
-                <div class="section-eyebrow mb-2">Shop the collection</div>
-                <h2 class="section-heading h3 mb-1">
-                    @if ($activeCategory)
-                        Danh mục: {{ $activeCategory->ten_danh_muc }}
-                    @elseif ($filters['sale'])
-                        Sản phẩm đang khuyến mãi
-                    @elseif ($filters['q'] !== '')
-                        Kết quả cho "{{ $filters['q'] }}"
-                    @else
-                        Sản phẩm nổi bật
-                    @endif
-                </h2>
-                <p class="section-subtitle mb-0">
-                    @if ($activeCategory && $activeCategory->mo_ta)
-                        {{ $activeCategory->mo_ta }}
-                    @else
-                        Cập nhật những thiết kế được yêu thích nhất tại AOVU Fashion Store.
-                    @endif
-                </p>
-            </div>
-            <span class="text-muted small mt-2">{{ number_format($products->count()) }} sản phẩm</span>
-        </div>
+                const stars = [...container.querySelectorAll('[data-rating]')];
+                const selected = Number(valueInput.value || 0);
+                let hovered = 0;
 
-        <div class="filter-toolbar mb-4">
-            <div class="d-flex align-items-center justify-content-between flex-wrap" style="gap: 12px;">
-                <div class="d-flex align-items-center flex-wrap" style="gap: 8px;">
-                    <a href="{{ route('shop.products.index', array_filter(['q' => $filters['q'] ?: null, 'sort' => $filters['sort'] !== 'featured' ? $filters['sort'] : null])) }}#collection"
-                       @class(['filter-chip', 'is-active' => ! $activeCategory && ! $filters['sale']])>
-                        Tất cả
-                    </a>
-                    @foreach ($categories->take(6) as $cat)
-                        <a href="{{ route('shop.products.index', array_filter(['category' => $cat->id, 'q' => $filters['q'] ?: null, 'sort' => $filters['sort'] !== 'featured' ? $filters['sort'] : null])) }}#collection"
-                           @class(['filter-chip', 'is-active' => $activeCategory && $activeCategory->id === $cat->id])>
-                            {{ $cat->ten_danh_muc }}
-                        </a>
-                    @endforeach
-                    <a href="{{ route('shop.products.index', array_filter(['sale' => 1, 'category' => $activeCategory?->id, 'q' => $filters['q'] ?: null, 'sort' => $filters['sort'] !== 'featured' ? $filters['sort'] : null])) }}#collection"
-                       @class(['filter-chip', 'is-active' => $filters['sale']])>
-                        <i class="fas fa-tag text-danger"></i>Đang giảm giá
-                    </a>
-                    @if ($hasActiveFilters)
-                        <a href="{{ route('shop.products.index') }}#collection" class="small text-danger font-weight-bold ml-1">
-                            <i class="fas fa-times-circle mr-1"></i>Xóa bộ lọc
-                        </a>
-                    @endif
-                </div>
+                const render = () => {
+                    const active = hovered || selected;
+                    stars.forEach((star) => {
+                        const rating = Number(star.dataset.rating);
+                        star.classList.toggle('is-active', !hovered && rating <= selected);
+                        star.classList.toggle('is-hovered', !!hovered && rating <= hovered);
+                        star.setAttribute('aria-pressed', String(selected === rating));
+                    });
+                    if (hovered) caption.textContent = `Lọc sản phẩm từ ${hovered} sao`;
+                    else caption.textContent = selected ? `Đang chọn từ ${selected} sao` : 'Di chuột hoặc nhấn vào số sao muốn lọc';
+                };
 
-                <form method="GET" action="{{ route('shop.products.index') }}#collection" class="d-flex align-items-center" style="gap: 8px;">
-                    @if ($filters['q'] !== '')
-                        <input type="hidden" name="q" value="{{ $filters['q'] }}">
-                    @endif
-                    @if ($activeCategory)
-                        <input type="hidden" name="category" value="{{ $activeCategory->id }}">
-                    @endif
-                    @if ($filters['sale'])
-                        <input type="hidden" name="sale" value="1">
-                    @endif
-                    <label for="sort-select" class="small text-muted mb-0 text-nowrap">Sắp xếp:</label>
-                    <select id="sort-select" name="sort" class="form-control form-control-sm" onchange="this.form.submit()">
-                        <option value="featured" @selected($filters['sort'] === 'featured')>Nổi bật</option>
-                        <option value="newest" @selected($filters['sort'] === 'newest')>Mới nhất</option>
-                        <option value="price_asc" @selected($filters['sort'] === 'price_asc')>Giá thấp đến cao</option>
-                        <option value="price_desc" @selected($filters['sort'] === 'price_desc')>Giá cao đến thấp</option>
-                    </select>
-                </form>
-            </div>
-
-            @if ($activeCategory && $activeCategory->children->isNotEmpty())
-                <div class="pt-3 mt-3 border-top d-flex align-items-center flex-wrap" style="gap: 8px;">
-                    <span class="small text-muted font-weight-bold">Danh mục con:</span>
-                    @foreach ($activeCategory->children as $child)
-                        <a href="{{ route('shop.products.index', ['category' => $child->id]) }}#collection" class="filter-chip py-1">
-                            {{ $child->ten_danh_muc }}
-                        </a>
-                    @endforeach
-                </div>
-            @endif
-        </div>
-
-        <div class="row">
-            @forelse ($products as $product)
-                @php($quote = $quotes[$product->id])
-                <div class="col-6 col-md-4 col-lg-3 mb-4">
-                    <div class="card storefront-card product-card h-100">
-                        <a href="{{ route('shop.products.show', $product) }}" class="product-image-wrap">
-                            @if ($product->hinh_anh)
-                                <img class="card-img-top storefront-image" src="{{ Storage::disk('public')->url($product->hinh_anh) }}" alt="{{ $product->ten_san_pham }}" loading="lazy">
-                            @else
-                                <div class="storefront-image d-flex align-items-center justify-content-center text-muted"><i class="far fa-image fa-3x"></i></div>
-                            @endif
-                            @if ($quote['promotion'])
-                                <span class="badge badge-danger position-absolute" style="top:12px;left:12px;padding:7px 10px;">
-                                    -{{ rtrim(rtrim(number_format($quote['discount_percent'], 2, ',', '.'), '0'), ',') }}%
-                                </span>
-                            @elseif ($product->noi_bat)
-                                <span class="badge badge-dark position-absolute" style="top:12px;left:12px;padding:7px 10px;">Nổi bật</span>
-                            @endif
-                        </a>
-                        <div class="card-body d-flex flex-column">
-                            @if ($product->category)
-                                <div class="product-category-tag">{{ $product->category->ten_danh_muc }}</div>
-                            @endif
-                            <a href="{{ route('shop.products.show', $product) }}" class="product-name">{{ $product->ten_san_pham }}</a>
-                            <div class="mt-2">
-                                @if ($quote['promotion'])
-                                    <span class="product-price text-danger">{{ number_format($quote['sale_price'], 0, ',', '.') }} ₫</span>
-                                    <span class="price-old ml-1">{{ number_format($quote['original_price'], 0, ',', '.') }} ₫</span>
-                                @else
-                                    <span class="product-price">{{ number_format($quote['original_price'], 0, ',', '.') }} ₫</span>
-                                @endif
-                            </div>
-                            <a href="{{ route('shop.products.show', $product) }}" class="product-quick-link mt-auto">
-                                Xem chi tiết <i class="fas fa-arrow-right ml-1"></i>
-                            </a>
-                        </div>
-                    </div>
-                </div>
-            @empty
-                <div class="col-12">
-                    <div class="bg-white border p-5 text-center">
-                        <i class="fas fa-box-open fa-2x text-muted mb-3"></i>
-                        <h5>Không tìm thấy sản phẩm phù hợp</h5>
-                        <p class="text-muted mb-3">Hãy thử chọn danh mục khác hoặc xóa bộ lọc tìm kiếm hiện tại.</p>
-                        @if ($hasActiveFilters)
-                            <a href="{{ route('shop.products.index') }}#collection" class="btn btn-dark rounded-0 px-4">Xem tất cả sản phẩm</a>
-                        @endif
-                    </div>
-                </div>
-            @endforelse
-        </div>
-    </section>
-
-    {{-- 5. Tin tức & Cảm hứng thời trang --}}
-    @if ($latestArticles->isNotEmpty())
-        <section class="mt-5">
-            <div class="d-flex align-items-end justify-content-between flex-wrap mb-4">
-                <div>
-                    <div class="section-eyebrow mb-2">AOVU Journal</div>
-                    <h2 class="section-heading h3 mb-1">Tin tức &amp; Gợi ý phối đồ</h2>
-                    <p class="section-subtitle mb-0">Cập nhật xu hướng mới và bí quyết mặc đẹp mỗi ngày.</p>
-                </div>
-                <a href="{{ route('news.index') }}" class="small font-weight-bold text-dark mt-2">
-                    Xem tất cả bài viết <i class="fas fa-arrow-right ml-1"></i>
-                </a>
-            </div>
-            <div class="row">
-                @foreach ($latestArticles as $article)
-                    <div class="col-md-4 mb-4">
-                        <article class="card storefront-card product-card h-100">
-                            <a href="{{ route('news.show', $article->slug) }}" class="product-image-wrap">
-                                @if ($article->featured_image)
-                                    <img src="{{ Storage::disk('public')->url($article->featured_image) }}" alt="{{ $article->title }}" class="storefront-image" style="height:220px;" loading="lazy">
-                                @else
-                                    <div class="storefront-image d-flex align-items-center justify-content-center text-muted" style="height:220px;"><i class="far fa-newspaper fa-2x"></i></div>
-                                @endif
-                            </a>
-                            <div class="card-body d-flex flex-column">
-                                <div class="d-flex justify-content-between align-items-center mb-2">
-                                    @if ($article->category)
-                                        <span class="small font-weight-bold" style="color: var(--aovu-accent-dark);">{{ $article->category->name }}</span>
-                                    @endif
-                                    <small class="text-muted">{{ $article->published_at?->format('d/m/Y') }}</small>
-                                </div>
-                                <h3 class="h6 font-weight-bold mb-2">
-                                    <a href="{{ route('news.show', $article->slug) }}" class="text-dark text-decoration-none">{{ $article->title }}</a>
-                                </h3>
-                                @if ($article->excerpt)
-                                    <p class="small text-muted mb-3">{{ \Illuminate\Support\Str::limit($article->excerpt, 100) }}</p>
-                                @endif
-                                <a href="{{ route('news.show', $article->slug) }}" class="small font-weight-bold text-dark mt-auto">
-                                    Đọc tiếp <i class="fas fa-arrow-right ml-1"></i>
-                                </a>
-                            </div>
-                        </article>
-                    </div>
-                @endforeach
-            </div>
-        </section>
-    @endif
-
-    <section class="mt-4 p-4 p-md-5 text-center" style="background:#e9eae7;">
-        <div class="section-eyebrow mb-2">AOVU community</div>
-        <h2 class="section-heading h3">Tìm cảm hứng. Tạo phong cách riêng.</h2>
-        <p class="section-subtitle mb-4">Theo dõi AOVU để cập nhật sản phẩm mới, xu hướng thời trang và ưu đãi dành riêng cho bạn.</p>
-        <a href="{{ route('news.index') }}" class="btn btn-outline-dark rounded-0 px-4 py-2">ĐỌC TIN &amp; BÀI VIẾT</a>
-    </section>
+                stars.forEach((star) => {
+                    const rating = Number(star.dataset.rating);
+                    star.addEventListener('mouseenter', () => { hovered = rating; render(); });
+                    star.addEventListener('focus', () => { hovered = rating; render(); });
+                    star.addEventListener('click', () => {
+                        valueInput.value = String(rating);
+                        hovered = 0;
+                        stars.forEach((item) => item.classList.remove('is-hovered'));
+                        render();
+                    });
+                    star.addEventListener('keydown', (event) => {
+                        if (event.key === 'Escape') {
+                            hovered = 0;
+                            render();
+                        }
+                    });
+                });
+                container.addEventListener('mouseleave', () => { hovered = 0; render(); });
+                container.addEventListener('focusout', (event) => {
+                    if (!container.contains(event.relatedTarget)) { hovered = 0; render(); }
+                });
+                render();
+            })();
+        </script>
+    @endpush
 @endsection

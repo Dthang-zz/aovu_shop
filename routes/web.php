@@ -17,6 +17,7 @@ use App\Http\Controllers\Admin\VoucherController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\NewsController;
 use App\Http\Controllers\StorefrontController;
+use App\Models\Product;
 use App\Http\Controllers\SupportChatController;
 use Illuminate\Support\Facades\Route;
 
@@ -33,7 +34,27 @@ Route::middleware('auth')->group(function () {
     Route::put('/account/password', [AuthController::class, 'updatePassword'])->name('account.password.update');
 });
 
-Route::get('/', [StorefrontController::class, 'index'])->name('home');
+Route::get('/', function () {
+    $latestProducts = Product::query()
+        ->where('trang_thai', true)
+        ->orderByDesc('ngay_nhap')
+        ->orderByDesc('id')
+        ->limit(4)
+        ->get();
+
+    // Dữ liệu da_ban có sẵn trong bảng san_phams của dự án.
+    $bestSellingProducts = Product::query()
+        ->where('trang_thai', true)
+        ->orderByDesc('da_ban')
+        ->orderByDesc('id')
+        ->limit(4)
+        ->get();
+
+    return view('client.home', compact('latestProducts', 'bestSellingProducts'));
+})->name('home');
+
+// Trang liên hệ AOVU Shop
+Route::view('/lien-he', 'client.contact')->name('contact');
 
 Route::get('/shop', [StorefrontController::class, 'index'])->name('shop.products.index');
 Route::get('/shop/{product}', [StorefrontController::class, 'show'])
@@ -63,133 +84,132 @@ Route::post('/support-chat/messages', [SupportChatController::class, 'store'])
     ->name('support-chat.store');
 
 Route::middleware(['auth', 'role:admin'])->group(function () {
-Route::get('/admin', DashboardController::class)->name('admin.dashboard');
-Route::prefix('/admin/support-chat')->name('admin.support-chat.')->group(function () {
-    Route::get('/', [AdminSupportChatController::class, 'index'])->name('index');
-    Route::get('/customers', [AdminSupportChatController::class, 'customers'])->name('customers');
-    Route::get('/customers/{customer}/orders', [AdminSupportChatController::class, 'orders'])
-        ->whereNumber('customer')
-        ->name('customers.orders');
-    Route::get('/orders/{order}/items', [AdminSupportChatController::class, 'orderItems'])
+    Route::get('/admin', DashboardController::class)->name('admin.dashboard');
+    Route::prefix('/admin/support-chat')->name('admin.support-chat.')->group(function () {
+        Route::get('/', [AdminSupportChatController::class, 'index'])->name('index');
+        Route::get('/customers', [AdminSupportChatController::class, 'customers'])->name('customers');
+        Route::get('/customers/{customer}/orders', [AdminSupportChatController::class, 'orders'])
+            ->whereNumber('customer')
+            ->name('customers.orders');
+        Route::get('/orders/{order}/items', [AdminSupportChatController::class, 'orderItems'])
+            ->whereNumber('order')
+            ->name('orders.items');
+        Route::post('/conversations/{conversation}/return-requests', [ReturnRequestController::class, 'storeFromConversation'])
+            ->whereNumber('conversation')
+            ->middleware('throttle:20,1')
+            ->name('return-requests.store');
+        Route::get('/conversations/{conversation}/messages', [AdminSupportChatController::class, 'messages'])
+            ->whereNumber('conversation')
+            ->middleware('throttle:60,1')
+            ->name('messages');
+        Route::post('/conversations/{conversation}/messages', [AdminSupportChatController::class, 'storeMessage'])
+            ->whereNumber('conversation')
+            ->middleware('throttle:30,1')
+            ->name('messages.store');
+        Route::patch('/conversations/{conversation}/status', [AdminSupportChatController::class, 'updateStatus'])
+            ->whereNumber('conversation')
+            ->middleware('throttle:30,1')
+            ->name('status.update');
+    });
+
+    // Quản lý danh mục
+    Route::resource('/admin/categories', CategoryController::class)
+        ->names([
+            'index' => 'admin.categories.index',
+            'create' => 'admin.categories.create',
+            'show' => 'admin.categories.show',
+            'store' => 'admin.categories.store',
+            'edit' => 'admin.categories.edit',
+            'update' => 'admin.categories.update',
+            'destroy' => 'admin.categories.destroy',
+        ]);
+
+    // Quản lý sản phẩm
+    Route::resource('/admin/products', ProductController::class)
+        ->names([
+            'index' => 'admin.products.index',
+            'create' => 'admin.products.create',
+            'show' => 'admin.products.show',
+            'store' => 'admin.products.store',
+            'edit' => 'admin.products.edit',
+            'update' => 'admin.products.update',
+            'destroy' => 'admin.products.destroy',
+        ]);
+
+    // Quản lý đơn hàng
+    Route::get('/admin/orders', [OrderController::class, 'index'])->name('admin.orders.index');
+    Route::get('/admin/orders/{order}', [OrderController::class, 'show'])
         ->whereNumber('order')
-        ->name('orders.items');
-    Route::post('/conversations/{conversation}/return-requests', [ReturnRequestController::class, 'storeFromConversation'])
-        ->whereNumber('conversation')
+        ->name('admin.orders.show');
+    Route::get('/admin/orders/{order}/edit', [OrderController::class, 'edit'])
+        ->whereNumber('order')
+        ->name('admin.orders.edit');
+    Route::put('/admin/orders/{order}', [OrderController::class, 'update'])
+        ->whereNumber('order')
+        ->name('admin.orders.update');
+
+    // Quản lý người dùng
+    Route::resource('/admin/users', UserController::class)->names('admin.users');
+    Route::patch('/admin/users/{user}/toggle-status', [UserController::class, 'toggleStatus'])
+        ->whereNumber('user')
+        ->name('admin.users.toggle-status');
+
+    // Khuyến mãi tự động
+    Route::resource('/admin/promotions', PromotionController::class)->names('admin.promotions');
+
+    // Mã giảm giá (Voucher): khai báo route tĩnh trước resource để tránh xung đột {voucher}.
+    Route::get('/admin/vouchers/export', [VoucherController::class, 'export'])
+        ->name('admin.vouchers.export');
+    Route::delete('/admin/vouchers/bulk-destroy', [VoucherController::class, 'bulkDestroy'])
+        ->name('admin.vouchers.bulk-destroy');
+    Route::patch('/admin/vouchers/{voucher}/toggle', [VoucherController::class, 'toggleStatus'])
+        ->whereNumber('voucher')
+        ->name('admin.vouchers.toggle');
+    Route::resource('/admin/vouchers', VoucherController::class)
+        ->except(['show'])
+        ->names('admin.vouchers');
+
+    Route::resource('/admin/banners', BannerController::class)->names('admin.banners');
+
+    // Quản lý đổi trả
+    Route::get('/admin/returns', [ReturnRequestController::class, 'index'])->name('admin.returns.index');
+    Route::get('/admin/returns/create', [ReturnRequestController::class, 'create'])->name('admin.returns.create');
+    Route::post('/admin/returns', [ReturnRequestController::class, 'store'])
         ->middleware('throttle:20,1')
-        ->name('return-requests.store');
-    Route::get('/conversations/{conversation}/messages', [AdminSupportChatController::class, 'messages'])
-        ->whereNumber('conversation')
-        ->middleware('throttle:60,1')
-        ->name('messages');
-    Route::post('/conversations/{conversation}/messages', [AdminSupportChatController::class, 'storeMessage'])
-        ->whereNumber('conversation')
-        ->middleware('throttle:30,1')
-        ->name('messages.store');
-    Route::patch('/conversations/{conversation}/status', [AdminSupportChatController::class, 'updateStatus'])
-        ->whereNumber('conversation')
-        ->middleware('throttle:30,1')
-        ->name('status.update');
-});
+        ->name('admin.returns.store');
+    Route::get('/admin/returns/{returnRequest}', [ReturnRequestController::class, 'show'])
+        ->whereNumber('returnRequest')
+        ->name('admin.returns.show');
+    Route::get('/admin/returns/{returnRequest}/edit', [ReturnRequestController::class, 'edit'])
+        ->whereNumber('returnRequest')
+        ->name('admin.returns.edit');
+    Route::put('/admin/returns/{returnRequest}', [ReturnRequestController::class, 'update'])
+        ->whereNumber('returnRequest')
+        ->name('admin.returns.update');
 
-// Quản lý danh mục
-Route::resource('/admin/categories', CategoryController::class)
-    ->names([
-        'index' => 'admin.categories.index',
-        'create' => 'admin.categories.create',
-        'show' => 'admin.categories.show',
-        'store' => 'admin.categories.store',
-        'edit' => 'admin.categories.edit',
-        'update' => 'admin.categories.update',
-        'destroy' => 'admin.categories.destroy',
-    ]);
+    Route::get('/admin/finance/refunds', [RefundWalletController::class, 'index'])
+        ->name('admin.finance.refunds.index');
+    Route::post('/admin/finance/refunds/{returnRequest}/confirm-manual-payment', [RefundWalletController::class, 'confirmManualPayment'])
+        ->whereNumber('returnRequest')
+        ->name('admin.finance.refunds.confirm-manual-payment');
 
-// Quản lý sản phẩm
-Route::resource('/admin/products', ProductController::class)
-    ->names([
-        'index' => 'admin.products.index',
-        'create' => 'admin.products.create',
-        'show' => 'admin.products.show',
-        'store' => 'admin.products.store',
-        'edit' => 'admin.products.edit',
-        'update' => 'admin.products.update',
-        'destroy' => 'admin.products.destroy',
-    ]);
+    Route::get('/admin/reviews', [ReviewController::class, 'index'])->name('admin.reviews.index');
+    Route::get('/admin/reviews/{review}', [ReviewController::class, 'show'])
+        ->whereNumber('review')
+        ->name('admin.reviews.show');
+    Route::put('/admin/reviews/{review}', [ReviewController::class, 'update'])
+        ->whereNumber('review')
+        ->name('admin.reviews.update');
 
-// Quản lý đơn hàng
-Route::get('/admin/orders', [OrderController::class, 'index'])->name('admin.orders.index');
-Route::get('/admin/orders/{order}', [OrderController::class, 'show'])
-    ->whereNumber('order')
-    ->name('admin.orders.show');
-Route::get('/admin/orders/{order}/edit', [OrderController::class, 'edit'])
-    ->whereNumber('order')
-    ->name('admin.orders.edit');
-Route::put('/admin/orders/{order}', [OrderController::class, 'update'])
-    ->whereNumber('order')
-    ->name('admin.orders.update');
-
-// Quản lý người dùng
-Route::resource('/admin/users', UserController::class)->names('admin.users');
-Route::patch('/admin/users/{user}/toggle-status', [UserController::class, 'toggleStatus'])
-    ->whereNumber('user')
-    ->name('admin.users.toggle-status');
-
-// Khuyến mãi tự động
-Route::resource('/admin/promotions', PromotionController::class)->names('admin.promotions');
-
-// Mã giảm giá (Voucher): khai báo route tĩnh trước resource để tránh xung đột {voucher}.
-Route::get('/admin/vouchers/export', [VoucherController::class, 'export'])
-    ->name('admin.vouchers.export');
-Route::delete('/admin/vouchers/bulk-destroy', [VoucherController::class, 'bulkDestroy'])
-    ->name('admin.vouchers.bulk-destroy');
-Route::patch('/admin/vouchers/{voucher}/toggle', [VoucherController::class, 'toggleStatus'])
-    ->whereNumber('voucher')
-    ->name('admin.vouchers.toggle');
-Route::resource('/admin/vouchers', VoucherController::class)
-    ->except(['show'])
-    ->names('admin.vouchers');
-
-Route::resource('/admin/banners', BannerController::class)->names('admin.banners');
-
-// Quản lý đổi trả
-Route::get('/admin/returns', [ReturnRequestController::class, 'index'])->name('admin.returns.index');
-Route::get('/admin/returns/create', [ReturnRequestController::class, 'create'])->name('admin.returns.create');
-Route::post('/admin/returns', [ReturnRequestController::class, 'store'])
-    ->middleware('throttle:20,1')
-    ->name('admin.returns.store');
-Route::get('/admin/returns/{returnRequest}', [ReturnRequestController::class, 'show'])
-    ->whereNumber('returnRequest')
-    ->name('admin.returns.show');
-Route::get('/admin/returns/{returnRequest}/edit', [ReturnRequestController::class, 'edit'])
-    ->whereNumber('returnRequest')
-    ->name('admin.returns.edit');
-Route::put('/admin/returns/{returnRequest}', [ReturnRequestController::class, 'update'])
-    ->whereNumber('returnRequest')
-    ->name('admin.returns.update');
-
-Route::get('/admin/finance/refunds', [RefundWalletController::class, 'index'])
-    ->name('admin.finance.refunds.index');
-Route::post('/admin/finance/refunds/{returnRequest}/confirm-manual-payment', [RefundWalletController::class, 'confirmManualPayment'])
-    ->whereNumber('returnRequest')
-    ->name('admin.finance.refunds.confirm-manual-payment');
-
-Route::get('/admin/reviews', [ReviewController::class, 'index'])->name('admin.reviews.index');
-Route::get('/admin/reviews/{review}', [ReviewController::class, 'show'])
-    ->whereNumber('review')
-    ->name('admin.reviews.show');
-Route::put('/admin/reviews/{review}', [ReviewController::class, 'update'])
-    ->whereNumber('review')
-    ->name('admin.reviews.update');
-
-Route::get('/admin/news/{article}/preview', [NewsArticleController::class, 'preview'])
-    ->whereNumber('article')
-    ->name('admin.news.preview');
-Route::resource('/admin/news', NewsArticleController::class)
-    ->parameters(['news' => 'article'])
-    ->only(['index', 'create', 'store', 'edit', 'update', 'destroy'])
-    ->names('admin.news');
-Route::resource('/admin/news-categories', NewsCategoryController::class)
-    ->parameters(['news-categories' => 'newsCategory'])
-    ->only(['index', 'create', 'store', 'edit', 'update', 'destroy'])
-    ->names('admin.news-categories');
-
+    Route::get('/admin/news/{article}/preview', [NewsArticleController::class, 'preview'])
+        ->whereNumber('article')
+        ->name('admin.news.preview');
+    Route::resource('/admin/news', NewsArticleController::class)
+        ->parameters(['news' => 'article'])
+        ->only(['index', 'create', 'store', 'edit', 'update', 'destroy'])
+        ->names('admin.news');
+    Route::resource('/admin/news-categories', NewsCategoryController::class)
+        ->parameters(['news-categories' => 'newsCategory'])
+        ->only(['index', 'create', 'store', 'edit', 'update', 'destroy'])
+        ->names('admin.news-categories');
 }); // Admin routes protected by authentication and Admin role.

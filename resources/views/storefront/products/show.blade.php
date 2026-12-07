@@ -1,163 +1,152 @@
-@extends('layouts.storefront')
-
+@extends('layouts.client')
 @section('title', $product->ten_san_pham)
-
+@section('eyebrow', 'AOVU / SẢN PHẨM')
+@section('page_heading', $product->ten_san_pham)
+@section('page_subtitle', 'Chọn thuộc tính sản phẩm theo từng nhóm để tìm đúng mẫu bạn cần.')
 @section('content')
-    @php
-        $hasVariants = $variants->isNotEmpty();
-        $promoPercent = (float) ($quote['discount_percent'] ?? 0);
-        $variantPayload = $variants->map(fn ($variant) => [
-            'id' => $variant->id,
-            'sku' => $variant->sku,
-            'price' => $variant->price,
+@php
+    $mainImage = $product->images->first()?->link_hinh_anh ?: $product->hinh_anh;
+    $mainImageUrl = $mainImage ? (\Illuminate\Support\Str::startsWith($mainImage, ['http://', 'https://']) ? $mainImage : \Illuminate\Support\Facades\Storage::url($mainImage)) : null;
+    $variantPayload = $variants->map(function ($variant) {
+        return [
+            'id' => (int) $variant->id,
+            'attributes' => $variant->display_attributes ?? [],
+            'price' => $variant->price ? (int) $variant->price : null,
             'stock' => (int) $variant->stock,
-            'attributes' => $variant->display_attributes ?? $variant->attribute_values ?? [],
-        ])->values();
-    @endphp
-    <a href="{{ route('shop.products.index') }}" class="btn btn-link px-0 mb-3"><i class="fas fa-arrow-left mr-1"></i>Tiếp tục mua sắm</a>
-    <div class="card storefront-card">
-        <div class="card-body">
-            <div class="row">
-                <div class="col-md-6 mb-3">
-                    @if ($product->hinh_anh)
-                        <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($product->hinh_anh) }}" class="img-fluid rounded w-100" alt="{{ $product->ten_san_pham }}">
-                    @else
-                        <div class="bg-light d-flex justify-content-center align-items-center rounded" style="height:360px"><i class="far fa-image fa-4x text-muted"></i></div>
-                    @endif
-                </div>
-                <div class="col-md-6">
-                    <h1 class="h3 font-weight-bold">{{ $product->ten_san_pham }}</h1>
-                    <p class="text-muted">Mã sản phẩm: {{ $product->ma_san_pham }}</p>
-                    @if ($quote['promotion'])
-                        <span class="badge badge-danger mb-2">Giảm {{ rtrim(rtrim(number_format($quote['discount_percent'], 2, ',', '.'), '0'), ',') }}%</span>
-                    @endif
-                    <div class="mb-3">
-                        <span id="sale-price" class="h3 {{ $quote['promotion'] ? 'text-danger' : '' }} font-weight-bold">{{ number_format($quote['sale_price'], 0, ',', '.') }} ₫</span>
-                        <span id="original-price" class="price-old ml-2 {{ $quote['promotion'] ? '' : 'd-none' }}">{{ number_format($quote['original_price'], 0, ',', '.') }} ₫</span>
-                    </div>
-                    @if ($product->mo_ta)<p class="text-muted">{{ $product->mo_ta }}</p>@endif
-                    @if ($errors->any())
-                        <div class="alert alert-danger"><ul class="mb-0">@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>
-                    @endif
-                    <form method="POST" action="{{ route('shop.cart.items.store') }}" id="product-cart-form">
-                        @csrf
-                        <input type="hidden" name="product_id" value="{{ $product->id }}">
-                        <input type="hidden" name="variant_id" id="selected-variant-id" value="{{ old('variant_id') }}">
-                        @if ($hasVariants)
-                            @foreach ($variantAttributes as $attributeName => $values)
-                                <div class="form-group">
-                                    <label for="variant-attribute-{{ $loop->index }}">{{ $attributeName }} <span class="text-danger">*</span></label>
-                                    <select class="form-control variant-attribute-select" id="variant-attribute-{{ $loop->index }}" name="attributes[{{ $attributeName }}]" data-attribute="{{ $attributeName }}" required>
-                                        <option value="">Chọn {{ mb_strtolower($attributeName) }}</option>
-                                        @foreach ($values as $value)
-                                            <option value="{{ $value }}" @selected(old('attributes.'.$attributeName) === $value)>{{ $value }}</option>
-                                        @endforeach
-                                    </select>
-                                </div>
-                            @endforeach
-                            <div class="small text-muted mb-3" id="variant-stock-text">Vui lòng chọn đầy đủ thuộc tính.</div>
-                        @else
-                            <p class="small text-muted">Còn {{ number_format($product->so_luong_ton ?? 0) }} sản phẩm</p>
-                        @endif
-                        <div class="form-group">
-                            <label for="quantity">Số lượng</label>
-                            <input id="quantity" type="number" name="quantity" value="{{ old('quantity', 1) }}" class="form-control" min="1" max="100" required>
-                        </div>
-                        <button type="submit" id="add-to-cart-button" class="btn btn-primary" @disabled($hasVariants || (int) ($product->so_luong_ton ?? 0) < 1)><i class="fas fa-cart-plus mr-1"></i>{{ $hasVariants ? 'Chọn phân loại' : ((int) ($product->so_luong_ton ?? 0) < 1 ? 'Hết hàng' : 'Thêm vào giỏ') }}</button>
-                    </form>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    @if ($hasVariants)
-        <script>
-        (() => {
-            const variants = @json($variantPayload);
-            const selectors = Array.from(document.querySelectorAll('.variant-attribute-select'));
-            const idInput = document.getElementById('selected-variant-id');
-            const button = document.getElementById('add-to-cart-button');
-            const stockText = document.getElementById('variant-stock-text');
-            const quantity = document.getElementById('quantity');
-            const salePrice = document.getElementById('sale-price');
-            const originalPrice = document.getElementById('original-price');
-            const percent = {{ $promoPercent }};
-            const fallbackPrice = {{ (int) $product->gia_san_pham }};
-            const formatMoney = amount => Math.round(amount).toLocaleString('vi-VN') + ' ₫';
-            const findVariant = () => {
-                const selected = {};
-                selectors.forEach(select => selected[select.dataset.attribute] = select.value);
-                if (Object.values(selected).some(value => !value)) return null;
-                return variants.find(variant => Object.entries(selected).every(([name, value]) => String(variant.attributes?.[name] ?? '') === value)) || null;
-            };
-            const update = () => {
-                const variant = findVariant();
-                if (!variant) {
-                    idInput.value = ''; button.disabled = true;
-                    stockText.textContent = 'Tổ hợp phân loại này không tồn tại. Vui lòng chọn lại.';
-                    return;
-                }
-                idInput.value = variant.id;
-                const stock = Number(variant.stock || 0);
-                const base = variant.price === null || variant.price === '' ? fallbackPrice : Number(variant.price);
-                const discount = Math.round(base * percent / 100);
-                salePrice.textContent = formatMoney(base - discount);
-                originalPrice.textContent = formatMoney(base);
-                originalPrice.classList.toggle('d-none', percent <= 0);
-                stockText.textContent = stock > 0 ? `Còn ${stock} sản phẩm trong phân loại này` : 'Phân loại này đã hết hàng.';
-                quantity.max = Math.min(100, stock);
-                if (Number(quantity.value) > stock) quantity.value = Math.max(1, stock);
-                button.disabled = stock < 1;
-                button.innerHTML = stock > 0 ? '<i class="fas fa-cart-plus mr-1"></i>Thêm vào giỏ' : 'Hết hàng';
-            };
-            selectors.forEach(select => select.addEventListener('change', update));
-            update();
-        })();
-        </script>
-    @endif
-
-    <section class="card storefront-card mt-4" aria-labelledby="product-reviews-heading">
-        <div class="card-header bg-white">
-            <h2 id="product-reviews-heading" class="h5 mb-0">Đánh giá sản phẩm</h2>
-        </div>
-        <div class="card-body">
-            @if ((int) $reviewSummary->total > 0)
-                <div class="d-flex align-items-center mb-4">
-                    <span class="h3 text-warning mb-0 mr-2"><i class="fas fa-star"></i></span>
-                    <strong class="h3 mb-0">{{ number_format((float) $reviewSummary->average_rating, 1, ',', '.') }}</strong>
-                    <span class="text-muted ml-2">/ 5 · {{ number_format((int) $reviewSummary->total) }} đánh giá</span>
-                </div>
-                <div class="row">
-                    @foreach ($reviews as $review)
-                        <div class="col-12 mb-3">
-                            <article class="border rounded p-3">
-                                <div class="d-flex justify-content-between align-items-start flex-wrap">
-                                    <div>
-                                        <strong>{{ $review->customer_name ?: 'Khách hàng' }}</strong>
-                                        <div class="text-warning" aria-label="{{ $review->so_sao }} sao">
-                                            @for ($star = 1; $star <= 5; $star++)
-                                                <i class="{{ $star <= (int) $review->so_sao ? 'fas' : 'far' }} fa-star"></i>
-                                            @endfor
-                                        </div>
-                                    </div>
-                                    <small class="text-muted">{{ $review->ngay_dang ? \Illuminate\Support\Carbon::parse($review->ngay_dang)->format('d/m/Y') : '' }}</small>
-                                </div>
-                                @if ($review->noi_dung)
-                                    <p class="mb-0 mt-2 text-break">{{ $review->noi_dung }}</p>
-                                @endif
-                                @if ($review->phan_hoi)
-                                    <div class="bg-light rounded p-3 mt-3">
-                                        <strong class="small text-primary">Phản hồi từ cửa hàng</strong>
-                                        <p class="mb-0 mt-1">{{ $review->phan_hoi }}</p>
-                                    </div>
-                                @endif
-                            </article>
-                        </div>
-                    @endforeach
-                </div>
+            'sku' => $variant->sku,
+        ];
+    })->values();
+@endphp
+<div class="product-detail-wrap">
+    <div class="product-detail-grid">
+        <div class="product-gallery">
+            @if($mainImageUrl)
+                <img src="{{ $mainImageUrl }}" alt="{{ $product->ten_san_pham }}" class="product-main-image">
             @else
-                <p class="text-muted mb-0">Sản phẩm chưa có đánh giá.</p>
+                <div class="product-image-empty">Chưa có hình ảnh sản phẩm</div>
             @endif
         </div>
-    </section>
+        <div class="product-info">
+            <div class="product-kicker">{{ $product->category->ten_danh_muc ?? 'AOVU COLLECTION' }}</div>
+            <h1>{{ $product->ten_san_pham }}</h1>
+            <div class="product-meta"><span>Mã: {{ $product->ma_san_pham }}</span><span class="stars">★★★★★</span><span>{{ $reviewSummary->total ?? 0 }} đánh giá</span></div>
+            <div class="product-price" id="product-price">{{ number_format($quote['sale_price'], 0, ',', '.') }}₫</div>
+            @if(($quote['discount_percent'] ?? 0) > 0)
+                <div class="product-old-price">{{ number_format($quote['original_price'], 0, ',', '.') }}₫ · Giảm {{ rtrim(rtrim(number_format($quote['discount_percent'], 1), '0'), '.') }}%</div>
+            @endif
+            <p class="product-stock" id="product-stock">Tình trạng: <strong>{{ $variants->isNotEmpty() ? 'Vui lòng chọn phân loại' : ((int)$product->so_luong_ton > 0 ? 'Còn hàng' : 'Hết hàng') }}</strong></p>
+            @if($product->mo_ta)<p class="product-description">{{ $product->mo_ta }}</p>@endif
+
+            @if($variants->isNotEmpty())
+                <form method="POST" action="{{ route('shop.cart.items.store') }}" id="variant-form">
+                    @csrf
+                    <input type="hidden" name="product_id" value="{{ $product->id }}">
+                    <input type="hidden" name="variant_id" id="selected-variant-id">
+                    <div class="variant-panel">
+                        <div class="variant-panel-heading"><strong>Chọn phân loại</strong><span id="variant-hint">Hãy chọn đầy đủ thuộc tính</span></div>
+                        @foreach($variantAttributes as $attributeName => $values)
+                            <div class="variant-group" data-attribute="{{ $attributeName }}">
+                                <div class="variant-group-title">{{ $attributeName }}</div>
+                                <div class="variant-options">
+                                    @foreach($values as $value)
+                                        <button type="button" class="variant-option" data-value="{{ $value }}">{{ $value }}</button>
+                                    @endforeach
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                    <div class="variant-selected" id="variant-selected">Bạn chưa chọn phân loại</div>
+                    <div class="quantity-row"><label for="product-quantity">Số lượng</label><div class="quantity-control"><button type="button" id="quantity-minus">−</button><input type="number" name="quantity" id="product-quantity" value="1" min="1" max="100"><button type="button" id="quantity-plus">+</button></div><span id="stock-limit"></span></div>
+                    <div class="product-actions"><button type="submit" class="btn-add" id="add-to-cart" disabled>Thêm vào giỏ hàng</button><a class="btn-back" href="{{ route('shop.products.index') }}">Tiếp tục mua sắm</a></div>
+                    @error('variant_id')<p class="variant-error">{{ $message }}</p>@enderror
+                    @error('quantity')<p class="variant-error">{{ $message }}</p>@enderror
+                </form>
+            @else
+                <form method="POST" action="{{ route('shop.cart.items.store') }}">
+                    @csrf<input type="hidden" name="product_id" value="{{ $product->id }}">
+                    <div class="quantity-row"><label for="product-quantity">Số lượng</label><div class="quantity-control"><button type="button" class="qty-minus">−</button><input type="number" name="quantity" id="product-quantity" value="1" min="1" max="{{ max(1, (int)$product->so_luong_ton) }}"><button type="button" class="qty-plus">+</button></div><span>Còn {{ $product->so_luong_ton }} sản phẩm</span></div>
+                    <div class="product-actions"><button type="submit" class="btn-add" {{ (int)$product->so_luong_ton < 1 ? 'disabled' : '' }}>Thêm vào giỏ hàng</button><a class="btn-back" href="{{ route('shop.products.index') }}">Tiếp tục mua sắm</a></div>
+                </form>
+            @endif
+        </div>
+    </div>
+    <section class="product-extra"><h2>Thông tin sản phẩm</h2><div class="product-extra-grid"><div><span>Chất liệu</span><strong>{{ $product->chat_lieu ?: 'Đang cập nhật' }}</strong></div><div><span>Mã sản phẩm</span><strong>{{ $product->ma_san_pham }}</strong></div><div><span>Hướng dẫn sử dụng</span><strong>{{ $product->huong_dan_su_dung ?: 'Xem hướng dẫn trên nhãn sản phẩm' }}</strong></div></div></section>
+</div>
+<style>
+.product-detail-wrap{max-width:1240px;margin:30px auto 70px;padding:0 24px;color:#182033}.product-detail-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(420px,.95fr);gap:clamp(32px,6vw,88px);align-items:start}.product-gallery{background:#f6f7fa;border-radius:22px;min-height:540px;display:flex;align-items:center;justify-content:center;overflow:hidden}.product-main-image{width:100%;height:600px;object-fit:contain;mix-blend-mode:multiply}.product-image-empty{width:100%;min-height:400px;display:grid;place-items:center;color:#9aa3b2;font-size:14px}.product-kicker{font-size:11px;letter-spacing:.14em;color:#7d8798;text-transform:uppercase;margin:8px 0 12px}.product-info h1{font:500 clamp(30px,3.5vw,46px) 'Playfair Display',serif;margin:0 0 12px;color:#111827}.product-meta{display:flex;align-items:center;gap:12px;flex-wrap:wrap;color:#8992a1;font-size:12px}.stars{color:#f2a900;letter-spacing:2px}.product-price{font-size:28px;font-weight:700;margin-top:22px;color:#172033}.product-old-price{font-size:12px;color:#929aaa;margin-top:4px}.product-stock{font-size:13px;color:#687386;margin:16px 0}.product-stock strong{color:#16865b}.product-description{font-size:14px;line-height:1.8;color:#697386;padding-bottom:20px;border-bottom:1px solid #edf0f5}.variant-panel{border-top:1px solid #edf0f5;margin-top:22px;padding-top:20px}.variant-panel-heading{display:flex;justify-content:space-between;gap:12px;font-size:13px;margin-bottom:18px}.variant-panel-heading span,.quantity-row>span{color:#8b94a4;font-size:12px}.variant-group{margin:0 0 20px}.variant-group-title{font-size:13px;font-weight:700;margin-bottom:10px;color:#30394a}.variant-options{display:flex;flex-wrap:wrap;gap:9px}.variant-option{border:1px solid #dfe5ef;background:#fff;border-radius:9px;padding:10px 16px;color:#596579;font-size:13px;min-width:54px;transition:.18s}.variant-option:hover{border-color:#2358e8;color:#2358e8}.variant-option.selected{background:#edf3ff;border:1.5px solid #2358e8;color:#164bd7;font-weight:700}.variant-option.unavailable{opacity:.3;text-decoration:line-through;cursor:not-allowed}.variant-selected{background:#f7f9fc;border-radius:10px;padding:12px 14px;color:#7b8494;font-size:12px;margin:4px 0 18px}.quantity-row{display:flex;align-items:center;gap:16px;border-top:1px solid #edf0f5;padding:20px 0;margin-top:8px}.quantity-row label{font-size:13px;font-weight:700}.quantity-control{display:flex;align-items:center;border:1px solid #e2e7f0;border-radius:30px;overflow:hidden}.quantity-control button{border:0;background:#f5f7fb;width:34px;height:34px;color:#485469;font-size:18px}.quantity-control input{width:42px;height:34px;border:0;text-align:center;outline:none;font-size:13px;-moz-appearance:textfield}.quantity-control input::-webkit-inner-spin-button{display:none}.product-actions{display:flex;gap:10px;margin-top:10px}.btn-add,.btn-back{min-height:48px;border-radius:30px;display:flex;align-items:center;justify-content:center;padding:0 22px;font-size:12px;font-weight:700;letter-spacing:.03em}.btn-add{flex:1;background:#1954ed;color:white;border:1px solid #1954ed}.btn-add:disabled{opacity:.45;cursor:not-allowed}.btn-back{border:1px solid #dfe5ef;color:#526078}.variant-error{color:#d13d4b;font-size:12px}.product-extra{border-top:1px solid #edf0f5;margin-top:70px;padding-top:28px}.product-extra h2{font:500 26px 'Playfair Display',serif}.product-extra-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.product-extra-grid div{background:#f7f8fb;border-radius:12px;padding:18px}.product-extra-grid span,.product-extra-grid strong{display:block}.product-extra-grid span{font-size:11px;color:#8992a1;margin-bottom:8px}.product-extra-grid strong{font-size:13px;font-weight:600;line-height:1.6}@media(max-width:800px){.product-detail-grid{grid-template-columns:1fr}.product-gallery{min-height:340px}.product-main-image{height:390px}.product-info{min-width:0}.product-extra-grid{grid-template-columns:1fr}.product-actions{flex-direction:column}.btn-add,.btn-back{width:100%}}
+</style>
+@if($variants->isNotEmpty())
+<script>
+(() => {
+    const variants = @json($variantPayload);
+    const groups = [...document.querySelectorAll('.variant-group')];
+    const selected = {};
+    const idInput = document.getElementById('selected-variant-id');
+    const addButton = document.getElementById('add-to-cart');
+    const hint = document.getElementById('variant-hint');
+    const summary = document.getElementById('variant-selected');
+    const stockText = document.getElementById('product-stock');
+    const stockLimit = document.getElementById('stock-limit');
+    const quantity = document.getElementById('product-quantity');
+    const price = document.getElementById('product-price');
+    const basePrice = @json((int) $quote['sale_price']);
+    const money = value => new Intl.NumberFormat('vi-VN').format(value) + '₫';
+    const matches = (variant, exceptName = null) => Object.entries(selected).every(([name, value]) => name === exceptName || variant.attributes[name] === value);
+    const complete = () => groups.every(group => selected[group.dataset.attribute]);
+    function refresh() {
+        groups.forEach(group => {
+            const name = group.dataset.attribute;
+            group.querySelectorAll('.variant-option').forEach(button => {
+                const value = button.dataset.value;
+                const available = variants.some(variant => variant.stock > 0 && matches(variant, name) && variant.attributes[name] === value);
+                button.classList.toggle('selected', selected[name] === value);
+                button.classList.toggle('unavailable', !available);
+                button.disabled = !available;
+            });
+        });
+        const variant = complete() ? variants.find(item => Object.entries(selected).every(([name, value]) => item.attributes[name] === value)) : null;
+        if (variant) {
+            idInput.value = variant.id;
+            const out = variant.stock < 1;
+            addButton.disabled = out;
+            hint.textContent = out ? 'Mẫu này đã hết hàng' : 'Đã chọn mẫu sản phẩm';
+            summary.textContent = Object.entries(selected).map(([name, value]) => name + ': ' + value).join(' · ');
+            stockText.innerHTML = out ? 'Tình trạng: <strong style="color:#c34b55">Hết hàng</strong>' : 'Tình trạng: <strong>Còn ' + variant.stock + ' sản phẩm</strong>';
+            stockLimit.textContent = 'Tối đa ' + variant.stock;
+            quantity.max = Math.max(1, variant.stock);
+            quantity.value = Math.min(Math.max(1, Number(quantity.value) || 1), Math.max(1, variant.stock));
+            price.textContent = money(variant.price || basePrice);
+        } else {
+            idInput.value = '';
+            addButton.disabled = true;
+            hint.textContent = 'Hãy chọn đầy đủ thuộc tính';
+            summary.textContent = Object.keys(selected).length ? 'Đã chọn: ' + Object.entries(selected).map(([name, value]) => name + ': ' + value).join(' · ') : 'Bạn chưa chọn phân loại';
+            stockText.innerHTML = 'Tình trạng: <strong>Vui lòng chọn phân loại</strong>';
+            stockLimit.textContent = '';
+            price.textContent = money(basePrice);
+        }
+    }
+    groups.forEach(group => group.querySelectorAll('.variant-option').forEach(button => button.addEventListener('click', () => {
+        const name = group.dataset.attribute;
+        const value = button.dataset.value;
+        if (selected[name] === value) delete selected[name]; else selected[name] = value;
+        // Bỏ lựa chọn ở nhóm sau nếu tổ hợp vừa chọn không còn biến thể phù hợp.
+        groups.forEach(later => {
+            const laterName = later.dataset.attribute;
+            if (laterName !== name && selected[laterName] && !variants.some(item => item.stock > 0 && Object.entries(selected).every(([key, val]) => key === laterName || item.attributes[key] === val) && item.attributes[laterName] === selected[laterName])) delete selected[laterName];
+        });
+        refresh();
+    })));
+    document.getElementById('quantity-minus').addEventListener('click', () => quantity.value = Math.max(1, Number(quantity.value || 1) - 1));
+    document.getElementById('quantity-plus').addEventListener('click', () => quantity.value = Math.min(Number(quantity.max || 100), Number(quantity.value || 1) + 1));
+    document.getElementById('variant-form').addEventListener('submit', event => { if (!idInput.value) { event.preventDefault(); hint.textContent = 'Vui lòng chọn đầy đủ phân loại trước khi thêm vào giỏ'; } });
+    refresh();
+})();
+</script>
+@else
+<script>
+document.querySelectorAll('.qty-minus').forEach(button => button.addEventListener('click', () => { const input = button.parentElement.querySelector('input'); input.value = Math.max(1, Number(input.value || 1) - 1); }));
+document.querySelectorAll('.qty-plus').forEach(button => button.addEventListener('click', () => { const input = button.parentElement.querySelector('input'); input.value = Math.min(Number(input.max || 100), Number(input.value || 1) + 1); }));
+</script>
+@endif
 @endsection

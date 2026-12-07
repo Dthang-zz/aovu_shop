@@ -3,17 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\Banner;
-use App\Models\Category;
-use App\Models\NewsArticle;
 use App\Models\Product;
 use App\Services\CheckoutService;
 use App\Services\PromotionPricingService;
 use Illuminate\Contracts\View\View;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Session;
@@ -23,105 +19,158 @@ use Illuminate\Validation\ValidationException;
 class StorefrontController extends Controller
 {
     /**
-     * Trang chủ & danh sách sản phẩm cửa hàng.
+     * Trang danh sách sản phẩm.
      */
     public function index(Request $request, PromotionPricingService $pricing): View
     {
-        $search = trim((string) $request->query('q', ''));
-        $categoryId = (int) $request->query('category', 0);
-        $onlySale = $request->boolean('sale');
-        $sort = (string) $request->query('sort', 'featured');
-        if (! in_array($sort, ['featured', 'newest', 'price_asc', 'price_desc'], true)) {
-            $sort = 'featured';
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:120'],
+            'category' => ['nullable', 'integer', 'min:1'],
+            'categories' => ['nullable', 'array'],
+            'categories.*' => ['integer', 'min:1'],
+            'collection' => ['nullable', 'integer', 'min:1'],
+            'min_price' => ['nullable', 'numeric', 'min:0', 'max:1000000000'],
+            'max_price' => ['nullable', 'numeric', 'min:0', 'max:1000000000'],
+            'rating' => ['nullable', 'integer', 'in:3,4,5'],
+            'sort' => ['nullable', 'in:newest,price_asc,price_desc,popular'],
+        ], [
+            'rating.in' => 'Mức đánh giá không hợp lệ.',
+            'sort.in' => 'Kiểu sắp xếp không hợp lệ.',
+        ]);
+
+        if (
+            isset($filters['min_price'], $filters['max_price'])
+            && (float) $filters['max_price'] < (float) $filters['min_price']
+        ) {
+            throw ValidationException::withMessages([
+                'max_price' => 'Giá tối đa phải lớn hơn hoặc bằng giá tối thiểu.',
+            ]);
         }
 
-        $banners = Schema::hasTable('banners')
-            ? Banner::query()->active()->ordered()->get()
-            : collect();
-
-        $categories = $this->storefrontCategories();
-        $activeCategory = null;
-        $filterCategoryIds = [];
-
-        if ($categoryId > 0 && Schema::hasTable('danh_mucs')) {
-            $activeCategory = Category::query()
-                ->with(['parent', 'children' => fn ($query) => $query->where('trang_thai', true)->orderBy('ten_danh_muc')])
-                ->where('trang_thai', true)
-                ->find($categoryId);
-
-            if ($activeCategory) {
-                $filterCategoryIds = $this->descendantCategoryIds((int) $activeCategory->id);
-            }
-        }
-
-        $productQuery = Product::query()
-            ->with('category')
+        $query = Product::query()
+            ->select('san_phams.*')
+            ->with(['category', 'images'])
             ->where('trang_thai', true);
 
-        if ($search !== '') {
-            $productQuery->where(function (Builder $query) use ($search): void {
-                $query->where('ten_san_pham', 'like', "%{$search}%")
-                    ->orWhere('ma_san_pham', 'like', "%{$search}%")
-                    ->orWhere('mo_ta', 'like', "%{$search}%");
+        if (! empty($filters['q'])) {
+            $term = trim($filters['q']);
+            $query->where(function ($builder) use ($term): void {
+                $builder->where('ten_san_pham', 'like', "%{$term}%")
+                    ->orWhere('ma_san_pham', 'like', "%{$term}%")
+                    ->orWhere('mo_ta', 'like', "%{$term}%");
             });
         }
 
-        if ($filterCategoryIds !== []) {
-            $productQuery->whereIn('danh_muc_id', $filterCategoryIds);
-        }
+        // Chọn danh mục cha sẽ bao gồm cả các danh mục con; hỗ trợ chọn nhiều nhánh.
+        $selectedCategoryIds = collect($filters['categories'] ?? [])
+            ->merge(! empty($filters['category']) ? [$filters['category']] : [])
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
 
-        if ($onlySale) {
-            if (Schema::hasTable('promotions') && Schema::hasTable('promotion_products')) {
-                $now = now();
-                $promoProductIds = DB::table('promotions')
-                    ->join('promotion_products', 'promotion_products.promotion_id', '=', 'promotions.id')
-                    ->where('promotions.trang_thai', true)
-                    ->where('promotions.ngay_bat_dau', '<=', $now)
-                    ->where('promotions.ngay_ket_thuc', '>=', $now)
-                    ->pluck('promotion_products.product_id')
-                    ->all();
+        if ($selectedCategoryIds->isNotEmpty()) {
+            $allCategoryParents = \App\Models\Category::query()
+                ->where('trang_thai', true)
+                ->get(['id', 'danh_muc_cha_id'])
+                ->groupBy('danh_muc_cha_id');
 
-                $productQuery->whereIn('id', $promoProductIds);
-            } else {
-                $productQuery->whereRaw('1 = 0');
+            $includedCategoryIds = collect();
+            $collectDescendants = function (int $categoryId) use (&$collectDescendants, $allCategoryParents, $includedCategoryIds): void {
+                if ($includedCategoryIds->contains($categoryId)) {
+                    return;
+                }
+                $includedCategoryIds->push($categoryId);
+                foreach ($allCategoryParents->get($categoryId, collect()) as $child) {
+                    $collectDescendants((int) $child->id);
+                }
+            };
+
+            foreach ($selectedCategoryIds as $categoryId) {
+                $collectDescendants($categoryId);
             }
+
+            $query->whereIn('danh_muc_id', $includedCategoryIds->all());
         }
 
+        // Dự án hiện quản lý bộ sưu tập (bo_suu_tap_id), chưa có bảng thương hiệu riêng.
+        if (
+            ! empty($filters['collection'])
+            && Schema::hasColumn('san_phams', 'bo_suu_tap_id')
+            && Schema::hasTable('bo_suu_taps')
+        ) {
+            $query->where('bo_suu_tap_id', $filters['collection']);
+        }
+
+        if (isset($filters['min_price'])) {
+            $query->where('gia_san_pham', '>=', $filters['min_price']);
+        }
+        if (isset($filters['max_price'])) {
+            $query->where('gia_san_pham', '<=', $filters['max_price']);
+        }
+
+        if (Schema::hasTable('danh_gias')) {
+            $ratingStats = DB::table('danh_gias')
+                ->select('san_pham_id')
+                ->selectRaw('AVG(so_sao) as average_rating')
+                ->selectRaw('COUNT(so_sao) as review_count')
+                ->groupBy('san_pham_id');
+
+            $query->leftJoinSub($ratingStats, 'rating_stats', function ($join): void {
+                $join->on('rating_stats.san_pham_id', '=', 'san_phams.id');
+            })->addSelect([
+                'san_phams.*',
+                'rating_stats.average_rating as average_rating',
+                'rating_stats.review_count as review_count',
+            ]);
+
+            if (! empty($filters['rating'])) {
+                $query->where('rating_stats.average_rating', '>=', (int) $filters['rating']);
+            }
+        } else {
+            $query->selectRaw('NULL as average_rating')
+                ->selectRaw('0 as review_count');
+        }
+
+        $sort = $filters['sort'] ?? 'newest';
         match ($sort) {
-            'newest' => $productQuery->orderByDesc('id'),
-            'price_asc' => $productQuery->orderBy('gia_san_pham')->orderByDesc('id'),
-            'price_desc' => $productQuery->orderByDesc('gia_san_pham')->orderByDesc('id'),
-            default => $productQuery->orderByDesc('noi_bat')->orderByDesc('id'),
+            'price_asc' => $query->orderBy('gia_san_pham')->orderByDesc('id'),
+            'price_desc' => $query->orderByDesc('gia_san_pham')->orderByDesc('id'),
+            'popular' => $query->orderByDesc('da_ban')->orderByDesc('luot_xem')->orderByDesc('id'),
+            default => $query->orderByDesc('ngay_nhap')->orderByDesc('id'),
         };
 
-        $products = $productQuery->get();
+        $products = $query->paginate(12)->withQueryString();
+        $quotes = $pricing->quotes($products->getCollection());
 
-        $latestArticles = collect();
-        if (Schema::hasTable('news_articles')) {
-            $latestArticles = NewsArticle::query()
-                ->with('category')
-                ->where('status', NewsArticle::STATUS_PUBLISHED)
-                ->whereNotNull('published_at')
-                ->where('published_at', '<=', now())
-                ->orderByDesc('published_at')
-                ->limit(3)
-                ->get();
-        }
+        $flatCategories = \App\Models\Category::query()
+            ->where('trang_thai', true)
+            ->orderBy('ten_danh_muc')
+            ->get();
+        $categoriesByParent = $flatCategories->groupBy('danh_muc_cha_id');
+        $buildCategoryTree = function ($parentId = null) use (&$buildCategoryTree, $categoriesByParent) {
+            return $categoriesByParent->get($parentId, collect())->map(function ($category) use (&$buildCategoryTree) {
+                $category->setRelation('children', $buildCategoryTree($category->id));
+                return $category;
+            });
+        };
+        $categories = $buildCategoryTree();
+        $selectedCategories = $selectedCategoryIds ?? collect($filters['category'] ?? []);
+        $selectedCategories = collect($selectedCategories)->map(fn ($id) => (string) $id)->all();
+
+        $collections = Schema::hasTable('bo_suu_taps')
+            ? DB::table('bo_suu_taps')->where('trang_thai', true)->orderBy('thu_tu')->orderBy('ten_bo_suu_tap')->get(['id', 'ten_bo_suu_tap'])
+            : collect();
 
         return view('storefront.products.index', [
-            'banners' => $banners,
-            'categories' => $categories,
-            'activeCategory' => $activeCategory,
+            'banners' => Banner::query()->active()->ordered()->get(),
             'products' => $products,
-            'quotes' => $pricing->quotes($products),
-            'latestArticles' => $latestArticles,
-            'filters' => [
-                'q' => $search,
-                'category' => $activeCategory?->id,
-                'sale' => $onlySale,
-                'sort' => $sort,
-            ],
-            'hasActiveFilters' => $search !== '' || $activeCategory !== null || $onlySale,
+            'quotes' => $quotes,
+            'categories' => $categories,
+            'selectedCategories' => $selectedCategories,
+            'collections' => $collections,
+            'filters' => $filters,
+            'sort' => $sort,
+            'totalProducts' => Product::query()->where('trang_thai', true)->count(),
         ]);
     }
 
@@ -147,7 +196,7 @@ class StorefrontController extends Controller
                 $variantAttributes[$name][$value] = true;
             }
         }
-        $variantAttributes = collect($variantAttributes)->map(fn ($values) => array_keys($values))->all();
+        $variantAttributes = collect($variantAttributes)->map(fn($values) => array_keys($values))->all();
         $reviews = collect();
         $reviewSummary = (object) ['total' => 0, 'average_rating' => null];
 
@@ -213,7 +262,7 @@ class StorefrontController extends Controller
         }
 
         $cart = $this->normalizeCart(Session::get('storefront_cart', []));
-        $key = $variant ? 'variant-'.$variant->id : 'product-'.$product->id;
+        $key = $variant ? 'variant-' . $variant->id : 'product-' . $product->id;
         $nextQuantity = (int) ($cart[$key]['quantity'] ?? 0) + (int) $data['quantity'];
         $availableStock = $variant ? (int) $variant->stock : (int) $product->so_luong_ton;
 
@@ -630,7 +679,7 @@ class StorefrontController extends Controller
                 continue;
             }
             $variantId = ($variantId !== false && $variantId > 0) ? (int) $variantId : null;
-            $key = $variantId ? 'variant-'.$variantId : 'product-'.$productId;
+            $key = $variantId ? 'variant-' . $variantId : 'product-' . $productId;
             $normalized[$key] = [
                 'product_id' => (int) $productId,
                 'variant_id' => $variantId,
@@ -639,131 +688,4 @@ class StorefrontController extends Controller
         }
         return $normalized;
     }
-
-    /**
-     * Lấy danh sách danh mục hiển thị trên trang chủ kèm số lượng sản phẩm và ảnh đại diện.
-     *
-     * @return Collection<int, Category>
-     */
-    private function storefrontCategories(): Collection
-    {
-        if (! Schema::hasTable('danh_mucs')) {
-            return collect();
-        }
-
-        $allCategories = Category::query()
-            ->where('trang_thai', true)
-            ->orderBy('ten_danh_muc')
-            ->get();
-
-        if ($allCategories->isEmpty()) {
-            return collect();
-        }
-
-        $childrenByParent = $allCategories->groupBy('danh_muc_cha_id');
-
-        $countsByCategory = [];
-        $imagesByCategory = [];
-
-        if (Schema::hasTable('san_phams')) {
-            $countsByCategory = DB::table('san_phams')
-                ->where('trang_thai', true)
-                ->whereNotNull('danh_muc_id')
-                ->groupBy('danh_muc_id')
-                ->selectRaw('danh_muc_id, COUNT(*) as aggregate')
-                ->pluck('aggregate', 'danh_muc_id')
-                ->map(fn ($count): int => (int) $count)
-                ->all();
-
-            $productImages = DB::table('san_phams')
-                ->where('trang_thai', true)
-                ->whereNotNull('danh_muc_id')
-                ->whereNotNull('hinh_anh')
-                ->where('hinh_anh', '!=', '')
-                ->orderByDesc('noi_bat')
-                ->orderByDesc('id')
-                ->get(['danh_muc_id', 'hinh_anh']);
-
-            foreach ($productImages as $row) {
-                $catId = (int) $row->danh_muc_id;
-                if (! isset($imagesByCategory[$catId])) {
-                    $imagesByCategory[$catId] = (string) $row->hinh_anh;
-                }
-            }
-        }
-
-        $collectIds = function (int $parentId) use (&$collectIds, $childrenByParent): array {
-            $ids = [$parentId];
-            $visited = [$parentId => true];
-            $queue = [$parentId];
-
-            while ($queue !== []) {
-                $current = array_shift($queue);
-                foreach ($childrenByParent->get($current, collect()) as $child) {
-                    $childId = (int) $child->id;
-                    if (! isset($visited[$childId])) {
-                        $visited[$childId] = true;
-                        $ids[] = $childId;
-                        $queue[] = $childId;
-                    }
-                }
-            }
-
-            return $ids;
-        };
-
-        return $allCategories
-            ->filter(fn (Category $category): bool => $category->danh_muc_cha_id === null)
-            ->values()
-            ->map(function (Category $category) use ($childrenByParent, $collectIds, $countsByCategory, $imagesByCategory): Category {
-                $treeIds = $collectIds((int) $category->id);
-                $totalProducts = 0;
-                $coverImage = null;
-
-                foreach ($treeIds as $id) {
-                    $totalProducts += $countsByCategory[$id] ?? 0;
-                    if ($coverImage === null && isset($imagesByCategory[$id])) {
-                        $coverImage = $imagesByCategory[$id];
-                    }
-                }
-
-                $category->setRelation('children', $childrenByParent->get($category->id, collect())->values());
-                $category->setAttribute('total_products_count', $totalProducts);
-                $category->setAttribute('cover_image', $coverImage);
-
-                return $category;
-            });
-    }
-
-    /**
-     * Trả về danh sách ID gồm chính danh mục và toàn bộ danh mục con đang hoạt động.
-     *
-     * @return array<int, int>
-     */
-    private function descendantCategoryIds(int $rootId): array
-    {
-        $allCategories = Category::query()
-            ->where('trang_thai', true)
-            ->get(['id', 'danh_muc_cha_id']);
-
-        $childrenByParent = $allCategories->groupBy('danh_muc_cha_id');
-        $ids = [$rootId];
-        $visited = [$rootId => true];
-        $queue = [$rootId];
-
-        while ($queue !== []) {
-            $current = array_shift($queue);
-            foreach ($childrenByParent->get($current, collect()) as $child) {
-                $childId = (int) $child->id;
-                if (! isset($visited[$childId])) {
-                    $visited[$childId] = true;
-                    $ids[] = $childId;
-                    $queue[] = $childId;
-                }
-            }
-        }
-
-        return $ids;
-    }
-
 }
