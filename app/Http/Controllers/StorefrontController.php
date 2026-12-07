@@ -21,18 +21,156 @@ class StorefrontController extends Controller
     /**
      * Trang danh sách sản phẩm.
      */
-    public function index(PromotionPricingService $pricing): View
+    public function index(Request $request, PromotionPricingService $pricing): View
     {
-        $products = Product::query()
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:120'],
+            'category' => ['nullable', 'integer', 'min:1'],
+            'categories' => ['nullable', 'array'],
+            'categories.*' => ['integer', 'min:1'],
+            'collection' => ['nullable', 'integer', 'min:1'],
+            'min_price' => ['nullable', 'numeric', 'min:0', 'max:1000000000'],
+            'max_price' => ['nullable', 'numeric', 'min:0', 'max:1000000000'],
+            'rating' => ['nullable', 'integer', 'in:3,4,5'],
+            'sort' => ['nullable', 'in:newest,price_asc,price_desc,popular'],
+        ], [
+            'rating.in' => 'Mức đánh giá không hợp lệ.',
+            'sort.in' => 'Kiểu sắp xếp không hợp lệ.',
+        ]);
+
+        if (
+            isset($filters['min_price'], $filters['max_price'])
+            && (float) $filters['max_price'] < (float) $filters['min_price']
+        ) {
+            throw ValidationException::withMessages([
+                'max_price' => 'Giá tối đa phải lớn hơn hoặc bằng giá tối thiểu.',
+            ]);
+        }
+
+        $query = Product::query()
+            ->select('san_phams.*')
+            ->with(['category', 'images'])
+            ->where('trang_thai', true);
+
+        if (! empty($filters['q'])) {
+            $term = trim($filters['q']);
+            $query->where(function ($builder) use ($term): void {
+                $builder->where('ten_san_pham', 'like', "%{$term}%")
+                    ->orWhere('ma_san_pham', 'like', "%{$term}%")
+                    ->orWhere('mo_ta', 'like', "%{$term}%");
+            });
+        }
+
+        // Chọn danh mục cha sẽ bao gồm cả các danh mục con; hỗ trợ chọn nhiều nhánh.
+        $selectedCategoryIds = collect($filters['categories'] ?? [])
+            ->merge(! empty($filters['category']) ? [$filters['category']] : [])
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
+
+        if ($selectedCategoryIds->isNotEmpty()) {
+            $allCategoryParents = \App\Models\Category::query()
+                ->where('trang_thai', true)
+                ->get(['id', 'danh_muc_cha_id'])
+                ->groupBy('danh_muc_cha_id');
+
+            $includedCategoryIds = collect();
+            $collectDescendants = function (int $categoryId) use (&$collectDescendants, $allCategoryParents, $includedCategoryIds): void {
+                if ($includedCategoryIds->contains($categoryId)) {
+                    return;
+                }
+                $includedCategoryIds->push($categoryId);
+                foreach ($allCategoryParents->get($categoryId, collect()) as $child) {
+                    $collectDescendants((int) $child->id);
+                }
+            };
+
+            foreach ($selectedCategoryIds as $categoryId) {
+                $collectDescendants($categoryId);
+            }
+
+            $query->whereIn('danh_muc_id', $includedCategoryIds->all());
+        }
+
+        // Dự án hiện quản lý bộ sưu tập (bo_suu_tap_id), chưa có bảng thương hiệu riêng.
+        if (
+            ! empty($filters['collection'])
+            && Schema::hasColumn('san_phams', 'bo_suu_tap_id')
+            && Schema::hasTable('bo_suu_taps')
+        ) {
+            $query->where('bo_suu_tap_id', $filters['collection']);
+        }
+
+        if (isset($filters['min_price'])) {
+            $query->where('gia_san_pham', '>=', $filters['min_price']);
+        }
+        if (isset($filters['max_price'])) {
+            $query->where('gia_san_pham', '<=', $filters['max_price']);
+        }
+
+        if (Schema::hasTable('danh_gias')) {
+            $ratingStats = DB::table('danh_gias')
+                ->select('san_pham_id')
+                ->selectRaw('AVG(so_sao) as average_rating')
+                ->selectRaw('COUNT(so_sao) as review_count')
+                ->groupBy('san_pham_id');
+
+            $query->leftJoinSub($ratingStats, 'rating_stats', function ($join): void {
+                $join->on('rating_stats.san_pham_id', '=', 'san_phams.id');
+            })->addSelect([
+                'san_phams.*',
+                'rating_stats.average_rating as average_rating',
+                'rating_stats.review_count as review_count',
+            ]);
+
+            if (! empty($filters['rating'])) {
+                $query->where('rating_stats.average_rating', '>=', (int) $filters['rating']);
+            }
+        } else {
+            $query->selectRaw('NULL as average_rating')
+                ->selectRaw('0 as review_count');
+        }
+
+        $sort = $filters['sort'] ?? 'newest';
+        match ($sort) {
+            'price_asc' => $query->orderBy('gia_san_pham')->orderByDesc('id'),
+            'price_desc' => $query->orderByDesc('gia_san_pham')->orderByDesc('id'),
+            'popular' => $query->orderByDesc('da_ban')->orderByDesc('luot_xem')->orderByDesc('id'),
+            default => $query->orderByDesc('ngay_nhap')->orderByDesc('id'),
+        };
+
+        $products = $query->paginate(12)->withQueryString();
+        $quotes = $pricing->quotes($products->getCollection());
+
+        $flatCategories = \App\Models\Category::query()
             ->where('trang_thai', true)
-            ->orderByDesc('noi_bat')
-            ->orderByDesc('id')
+            ->orderBy('ten_danh_muc')
             ->get();
+        $categoriesByParent = $flatCategories->groupBy('danh_muc_cha_id');
+        $buildCategoryTree = function ($parentId = null) use (&$buildCategoryTree, $categoriesByParent) {
+            return $categoriesByParent->get($parentId, collect())->map(function ($category) use (&$buildCategoryTree) {
+                $category->setRelation('children', $buildCategoryTree($category->id));
+                return $category;
+            });
+        };
+        $categories = $buildCategoryTree();
+        $selectedCategories = $selectedCategoryIds ?? collect($filters['category'] ?? []);
+        $selectedCategories = collect($selectedCategories)->map(fn ($id) => (string) $id)->all();
+
+        $collections = Schema::hasTable('bo_suu_taps')
+            ? DB::table('bo_suu_taps')->where('trang_thai', true)->orderBy('thu_tu')->orderBy('ten_bo_suu_tap')->get(['id', 'ten_bo_suu_tap'])
+            : collect();
 
         return view('storefront.products.index', [
             'banners' => Banner::query()->active()->ordered()->get(),
             'products' => $products,
-            'quotes' => $pricing->quotes($products),
+            'quotes' => $quotes,
+            'categories' => $categories,
+            'selectedCategories' => $selectedCategories,
+            'collections' => $collections,
+            'filters' => $filters,
+            'sort' => $sort,
+            'totalProducts' => Product::query()->where('trang_thai', true)->count(),
         ]);
     }
 
@@ -58,7 +196,7 @@ class StorefrontController extends Controller
                 $variantAttributes[$name][$value] = true;
             }
         }
-        $variantAttributes = collect($variantAttributes)->map(fn ($values) => array_keys($values))->all();
+        $variantAttributes = collect($variantAttributes)->map(fn($values) => array_keys($values))->all();
         $reviews = collect();
         $reviewSummary = (object) ['total' => 0, 'average_rating' => null];
 
@@ -124,7 +262,7 @@ class StorefrontController extends Controller
         }
 
         $cart = $this->normalizeCart(Session::get('storefront_cart', []));
-        $key = $variant ? 'variant-'.$variant->id : 'product-'.$product->id;
+        $key = $variant ? 'variant-' . $variant->id : 'product-' . $product->id;
         $nextQuantity = (int) ($cart[$key]['quantity'] ?? 0) + (int) $data['quantity'];
         $availableStock = $variant ? (int) $variant->stock : (int) $product->so_luong_ton;
 
@@ -541,7 +679,7 @@ class StorefrontController extends Controller
                 continue;
             }
             $variantId = ($variantId !== false && $variantId > 0) ? (int) $variantId : null;
-            $key = $variantId ? 'variant-'.$variantId : 'product-'.$productId;
+            $key = $variantId ? 'variant-' . $variantId : 'product-' . $productId;
             $normalized[$key] = [
                 'product_id' => (int) $productId,
                 'variant_id' => $variantId,
@@ -550,5 +688,4 @@ class StorefrontController extends Controller
         }
         return $normalized;
     }
-
 }

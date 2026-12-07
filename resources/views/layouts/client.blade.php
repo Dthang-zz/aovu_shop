@@ -506,8 +506,19 @@
             <a href="{{ url('/lien-he') }}">LIÊN HỆ</a>
         </nav>
         <div class="aovu-actions">
-            <a class="aovu-action account"
-                href="{{ auth()->check() ? route('account.profile') : route('login') }}">{{ auth()->check() ? 'TÀI KHOẢN' : 'ĐĂNG NHẬP' }}</a>
+            @auth
+                <a class="aovu-action account" href="{{ route('account.profile') }}">TÀI KHOẢN</a>
+                @if(auth()->user()->isAdmin())
+                    <a class="aovu-action aovu-admin-link" href="{{ route('admin.dashboard') }}">QUẢN TRỊ</a>
+                @endif
+                <form class="aovu-logout-form" method="POST" action="{{ route('logout') }}">
+                    @csrf
+                    <button class="aovu-action aovu-logout-button" type="submit">ĐĂNG XUẤT</button>
+                </form>
+            @else
+                <a class="aovu-action account" href="{{ route('login') }}">ĐĂNG NHẬP</a>
+                <a class="aovu-action aovu-register-link" href="{{ route('register') }}">ĐĂNG KÝ</a>
+            @endauth
             <a class="aovu-action aovu-cart" href="{{ route('shop.cart') }}">GIỎ HÀNG</a>
             <button class="aovu-menu-button" type="button" aria-label="Mở menu" aria-expanded="false"
                 aria-controls="aovuMobileNav">
@@ -522,7 +533,14 @@
             <a href="{{ route('shop.products.index') }}">SẢN PHẨM</a>
             <a href="{{ Route::has('news.index') ? route('news.index') : '#' }}">TIN TỨC</a>
             <a href="{{ url('/lien-he') }}">LIÊN HỆ</a>
-            <a href="{{ auth()->check() ? route('account.profile') : route('login') }}">TÀI KHOẢN</a>
+            @auth
+                <a href="{{ route('account.profile') }}">TÀI KHOẢN CỦA TÔI</a>
+                @if(auth()->user()->isAdmin())<a href="{{ route('admin.dashboard') }}">TRANG QUẢN TRỊ</a>@endif
+                <form method="POST" action="{{ route('logout') }}">@csrf<button type="submit">ĐĂNG XUẤT</button></form>
+            @else
+                <a href="{{ route('login') }}">ĐĂNG NHẬP</a>
+                <a href="{{ route('register') }}">ĐĂNG KÝ TÀI KHOẢN</a>
+            @endauth
             <a href="{{ route('shop.cart') }}">GIỎ HÀNG</a>
         </nav>
     </header>
@@ -579,7 +597,7 @@
                         item.classList.add('aovu-scroll-reveal')
                     }
                 });
-            const revealItems = document.querySelectorAll('[data-reveal]');
+            const revealItems = document.querySelectorAll('[data-reveal], .aovu-scroll-reveal');
             if ('IntersectionObserver' in window) {
                 const observer = new IntersectionObserver((entries, obs) => entries.forEach(entry => {
                     if (entry.isIntersecting) {
