@@ -9,6 +9,8 @@
     <meta name="description" content="@yield('meta_description', 'AOVU Shop - Thời trang dành cho phong cách riêng của bạn.')">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="{{ asset('adminlte/plugins/fontawesome-free/css/all.min.css') }}">
+    <link rel="stylesheet" href="{{ asset('adminlte/dist/css/adminlte.min.css') }}">
     <link
         href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=Playfair+Display:wght@400;500&display=swap"
         rel="stylesheet">
@@ -571,6 +573,7 @@
             <a href="{{ url('/lien-he') }}">Liên hệ</a>
         </nav>
     </footer>
+    @include('storefront.partials.support-chat-widget')
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             const header = document.querySelector('.aovu-header');

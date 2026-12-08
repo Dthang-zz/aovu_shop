@@ -20,6 +20,13 @@
         color: #fff;
         box-shadow: 0 8px 24px rgba(48, 65, 130, .28);
         font-size: 1.25rem;
+        line-height: 1;
+        animation: support-ai-pulse 2.8s ease-in-out infinite;
+    }
+
+    @keyframes support-ai-pulse {
+        0%, 100% { box-shadow: 0 8px 24px rgba(48, 65, 130, .28); }
+        50% { box-shadow: 0 8px 28px rgba(91, 108, 255, .48); }
     }
 
     #support-chat-widget .support-chat-panel {
@@ -77,6 +84,11 @@
         background: #eceeff;
     }
 
+    #support-chat-widget .support-chat-message.is-ai {
+        background: #e9f7ef;
+        border-left: 3px solid #2e8b57;
+    }
+
     #support-chat-widget .support-chat-message small {
         display: block;
         margin-top: 4px;
@@ -100,11 +112,11 @@
 <div id="support-chat-widget"
     data-read-url="{{ route('support-chat.index') }}"
     data-send-url="{{ route('support-chat.store') }}">
-    <section class="support-chat-panel" aria-label="Trò chuyện với CSKH" hidden>
+    <section class="support-chat-panel" aria-label="Trợ lý AI và hỗ trợ khách hàng" hidden>
         <div class="support-chat-header d-flex justify-content-between align-items-center">
             <div>
-                <strong>CSKH AOVU Shop</strong>
-                <div class="small text-white-50">Chúng tôi sẵn sàng hỗ trợ bạn</div>
+                <strong>Trợ lý AI & CSKH AOVU</strong>
+                <div class="small text-white-50">Tư vấn sản phẩm và hỗ trợ đơn hàng</div>
             </div>
             <button type="button" class="btn btn-link text-white p-1" data-chat-close aria-label="Thu nhỏ khung chat">
                 <i class="fas fa-times"></i>
@@ -152,8 +164,14 @@
             </form>
         </div>
     </section>
-    <button class="support-chat-launcher" type="button" aria-label="Mở trò chuyện với CSKH" aria-expanded="false">
-        <i class="fas fa-comments"></i>
+    <button class="support-chat-launcher" type="button" aria-label="Mở trợ lý AI hỗ trợ sản phẩm"
+        title="Trợ lý AI AOVU" aria-expanded="false">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 3l1.35 4.65L18 9l-4.65 1.35L12 15l-1.35-4.65L6 9l4.65-1.35L12 3z"
+                fill="currentColor" />
+            <path d="M18.5 14l.7 2.3L21.5 17l-2.3.7-.7 2.3-.7-2.3-2.3-.7 2.3-.7.7-2.3zM5.5 14l.55 1.45L7.5 16l-1.45.55L5.5 18l-.55-1.45L3.5 16l1.45-.55L5.5 14z"
+                fill="currentColor" opacity=".85" />
+        </svg>
     </button>
 </div>
 
@@ -180,7 +198,8 @@
 
             var bubble = document.createElement('div');
             bubble.className = 'support-chat-message'
-                + (message.sender_type === 'customer' ? ' is-customer' : '');
+                + (message.sender_type === 'customer' ? ' is-customer'
+                    : (message.sender_type === 'ai' ? ' is-ai' : ''));
             bubble.dataset.messageId = message.id;
 
             var body = document.createElement('div');
