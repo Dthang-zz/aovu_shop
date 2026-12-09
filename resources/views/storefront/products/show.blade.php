@@ -68,9 +68,14 @@
                     <div class="product-actions"><button type="submit" class="btn-add" {{ (int)$product->so_luong_ton < 1 ? 'disabled' : '' }}>Thêm vào giỏ hàng</button><a class="btn-back" href="{{ route('shop.products.index') }}">Tiếp tục mua sắm</a></div>
                 </form>
             @endif
+            @php
+                $isWishlisted = in_array((int) $product->id, $wishlistProductIds ?? [], true);
+            @endphp
             <form method="POST" action="{{ route('wishlist.toggle', $product) }}" style="margin-top:12px">
                 @csrf
-                <button type="submit" class="btn-back" style="width:100%;background:#fff;cursor:pointer">♡ Thêm / Bỏ khỏi danh sách yêu thích</button>
+                <button type="submit" class="btn-back" style="width:100%;cursor:pointer;{{ $isWishlisted ? 'background:#fff1f2;border-color:#fda4af;color:#e11d48' : 'background:#fff' }}">
+                    {{ $isWishlisted ? '♥ Đã lưu vào danh sách yêu thích (Nhấn để bỏ)' : '♡ Thêm vào danh sách yêu thích' }}
+                </button>
             </form>
         </div>
     </div>
@@ -86,15 +91,32 @@
             <div style="display:grid;gap:14px">
                 @foreach ($reviews as $review)
                     <article style="background:#fff;border:1px solid #e8edf5;border-radius:14px;padding:18px">
-                        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px">
+                        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:8px;flex-wrap:wrap">
                             <div>
                                 <strong style="font-size:14px">{{ $review->customer_name ?: 'Khách hàng' }}</strong>
-                                <div class="stars" style="font-size:13px">{{ str_repeat('★', (int) $review->so_sao) }}{{ str_repeat('☆', max(0, 5 - (int) $review->so_sao)) }}</div>
+                                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:3px">
+                                    <span class="stars" style="font-size:13px">{{ str_repeat('★', (int) $review->so_sao) }}{{ str_repeat('☆', max(0, 5 - (int) $review->so_sao)) }}</span>
+                                    @if (!empty($review->variant_label))
+                                        <span style="display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;background:#eef3ff;color:#1e4ed8;font-size:12px;font-weight:600">
+                                            Phân loại: {{ $review->variant_label }}
+                                        </span>
+                                    @endif
+                                </div>
                             </div>
                             <small style="color:#8992a1">{{ $review->ngay_dang ? \Illuminate\Support\Carbon::parse($review->ngay_dang)->format('d/m/Y') : '' }}</small>
                         </div>
                         @if ($review->noi_dung)
                             <p style="margin:0;color:#354054;font-size:14px;line-height:1.65">{{ $review->noi_dung }}</p>
+                        @endif
+                        @if (!empty($review->review_images))
+                            <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:12px">
+                                @foreach ($review->review_images as $reviewImgUrl)
+                                    <a href="{{ $reviewImgUrl }}" target="_blank" rel="noopener" style="display:block">
+                                        <img src="{{ $reviewImgUrl }}" alt="Ảnh đánh giá từ {{ $review->customer_name ?: 'Khách hàng' }}"
+                                            style="width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid #e2e8f0">
+                                    </a>
+                                @endforeach
+                            </div>
                         @endif
                         @if (!empty($review->phan_hoi))
                             <div style="margin-top:12px;padding:12px 14px;background:#f5f7fb;border-radius:10px;font-size:13px">

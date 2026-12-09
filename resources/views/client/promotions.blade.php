@@ -3,17 +3,27 @@
 @section('title', 'Khuyến mãi & Ưu đãi')
 @section('eyebrow', 'AOVU / ƯU ĐÃI')
 @section('page_heading', 'Khuyến mãi & Mã giảm giá')
-@section('page_subtitle', 'Săn ưu đãi theo mùa và sao chép mã voucher đang hoạt động để áp dụng ngay tại bước thanh toán.')
+@section('page_subtitle', 'Lưu mã giảm giá vào ví voucher để hệ thống tự động chọn mã giảm nhiều nhất khi thanh toán.')
 
 @push('styles')
 <style>
 .promo-wrap{max-width:1440px;margin:0 auto;padding:8px var(--gutter) 84px;display:grid;gap:38px}
 .promo-section-title{margin:0 0 16px;font:500 24px 'Playfair Display',serif;color:#172033}
+.active-voucher-banner{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:16px 20px;border-radius:14px;background:linear-gradient(115deg,#0f2d76,#1b54e8);color:#fff}
+.active-voucher-banner strong{padding:4px 10px;border-radius:8px;background:#ffffff24;letter-spacing:.08em}
+.active-voucher-link{padding:8px 16px;border-radius:999px;background:#fff;color:#13389e;font-size:12px;font-weight:700}
 .voucher-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 .voucher-card{background:#fff;border:1px solid #e5ebf3;border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:10px;position:relative}
-.voucher-code{display:inline-flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border:1px dashed #164de0;border-radius:10px;background:#f4f7ff;font:700 14px Archivo,sans-serif;color:#164de0;letter-spacing:.08em}
-.copy-btn{padding:6px 12px;border:0;border-radius:999px;background:#164de0;color:#fff;font-size:11px;font-weight:700;cursor:pointer}
-.copy-btn:hover{background:#0d3ab8}
+.voucher-card.is-active{border-color:#16a34a;box-shadow:0 8px 22px rgba(22,163,74,.08)}
+.voucher-code{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 14px;border:1px dashed #164de0;border-radius:10px;background:#f4f7ff;font:700 14px Archivo,sans-serif;color:#164de0;letter-spacing:.08em}
+.voucher-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.copy-btn,.save-btn{padding:6px 12px;border-radius:999px;font-size:11px;font-weight:700;cursor:pointer;letter-spacing:0}
+.copy-btn{border:1px solid #164de0;background:#fff;color:#164de0}
+.copy-btn:hover{background:#eef3ff}
+.save-btn{border:0;background:#164de0;color:#fff}
+.save-btn:hover{background:#0d3ab8}
+.save-btn.is-saved{background:#dcfce7;color:#15803d;cursor:default}
+.active-pill{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;padding:3px 10px;border-radius:999px;background:#dcfce7;color:#15803d;font-size:11px;font-weight:700}
 .campaign-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .campaign-card{background:linear-gradient(115deg,#132c6b,#1e4fd6);color:#fff;border-radius:16px;padding:24px}
 .campaign-pct{display:inline-block;padding:4px 10px;border-radius:999px;background:#ffffff24;font-size:11px;font-weight:700;margin-bottom:10px}
@@ -35,7 +45,21 @@
 @endpush
 
 @section('content')
+@php
+    $savedLookup = array_fill_keys($savedVoucherCodes ?? [], true);
+@endphp
 <div class="promo-wrap">
+    @if (!empty($activeVoucherCode))
+        <div class="active-voucher-banner">
+            <div>
+                Mã giảm giá đang áp dụng cho giỏ hàng:
+                <strong>{{ $activeVoucherCode }}</strong>
+                <span style="font-size:12px;opacity:.88;margin-left:6px">· Hệ thống tự động ưu tiên mã giảm nhiều nhất khi thanh toán</span>
+            </div>
+            <a href="{{ route('shop.checkout') }}" class="active-voucher-link">Tới thanh toán →</a>
+        </div>
+    @endif
+
     <section>
         <h2 class="promo-section-title">Mã giảm giá (Voucher) đang mở</h2>
         @if ($vouchers->isEmpty())
@@ -43,10 +67,28 @@
         @else
             <div class="voucher-grid">
                 @foreach ($vouchers as $voucher)
-                    <div class="voucher-card">
+                    @php
+                        $codeUpper = \Illuminate\Support\Str::upper((string) $voucher->ma_voucher);
+                        $isSaved = isset($savedLookup[$codeUpper]);
+                        $isActive = !empty($activeVoucherCode) && $activeVoucherCode === $codeUpper;
+                    @endphp
+                    <div class="voucher-card {{ $isActive ? 'is-active' : '' }}">
+                        @if ($isActive)
+                            <span class="active-pill">✓ Đang áp dụng</span>
+                        @endif
                         <div class="voucher-code">
                             <span>{{ $voucher->ma_voucher }}</span>
-                            <button type="button" class="copy-btn" data-copy="{{ $voucher->ma_voucher }}">Sao chép</button>
+                            <div class="voucher-actions">
+                                @if ($isSaved)
+                                    <span class="save-btn is-saved">Đã lưu ✓</span>
+                                @else
+                                    <form method="POST" action="{{ route('promotions.vouchers.save', $voucher) }}" style="margin:0">
+                                        @csrf
+                                        <button type="submit" class="save-btn">Lưu mã</button>
+                                    </form>
+                                @endif
+                                <button type="button" class="copy-btn" data-copy="{{ $voucher->ma_voucher }}">Sao chép</button>
+                            </div>
                         </div>
                         <div style="font-size:15px;font-weight:700;color:#172033">
                             Giảm {{ $voucher->formattedDiscount() }}

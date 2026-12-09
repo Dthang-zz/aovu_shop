@@ -17,6 +17,7 @@ use App\Http\Controllers\Admin\SupportChatController as AdminSupportChatControll
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\VoucherController;
 use App\Http\Controllers\Auth\AuthController;
+use App\Http\Controllers\ContactController;
 use App\Http\Controllers\LoyaltyController;
 use App\Http\Controllers\NewsController;
 use App\Http\Controllers\PromotionPageController;
@@ -25,6 +26,7 @@ use App\Http\Controllers\SupportChatController;
 use App\Http\Controllers\WishlistController;
 use App\Models\Banner;
 use App\Models\Category;
+use App\Models\NewsArticle;
 use App\Models\Product;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -148,11 +150,26 @@ Route::get('/', function () {
             });
     }
 
-    return view('client.home', compact('banners', 'homeCategories', 'latestProducts', 'bestSellingProducts'));
+    $latestArticles = Schema::hasTable('news_articles')
+        ? NewsArticle::query()
+            ->with('category')
+            ->where('status', NewsArticle::STATUS_PUBLISHED)
+            ->whereNotNull('published_at')
+            ->where('published_at', '<=', now())
+            ->orderByDesc('published_at')
+            ->limit(3)
+            ->get()
+        : collect();
+
+    return view('client.home', compact('banners', 'homeCategories', 'latestProducts', 'bestSellingProducts', 'latestArticles'));
 })->name('home');
 
-// Trang liên hệ AOVU Shop
-Route::view('/lien-he', 'client.contact')->name('contact');
+// Trang liên hệ & chính sách AOVU Shop
+Route::get('/lien-he', [ContactController::class, 'index'])->name('contact');
+Route::post('/lien-he', [ContactController::class, 'store'])
+    ->middleware('throttle:15,1')
+    ->name('contact.store');
+Route::view('/chinh-sach', 'client.policies')->name('policies');
 
 Route::get('/shop', [StorefrontController::class, 'index'])->name('shop.products.index');
 Route::get('/shop/{product}', [StorefrontController::class, 'show'])
@@ -160,7 +177,14 @@ Route::get('/shop/{product}', [StorefrontController::class, 'show'])
     ->name('shop.products.show');
 Route::get('/tin-tuc', [NewsController::class, 'index'])->name('news.index');
 Route::get('/tin-tuc/{slug}', [NewsController::class, 'show'])->name('news.show');
+Route::post('/tin-tuc/{slug}/binh-luan', [NewsController::class, 'storeComment'])
+    ->middleware('throttle:20,1')
+    ->name('news.comments.store');
 Route::get('/khuyen-mai', [PromotionPageController::class, 'index'])->name('promotions.index');
+Route::post('/khuyen-mai/luu-ma/{voucher}', [PromotionPageController::class, 'saveVoucher'])
+    ->whereNumber('voucher')
+    ->middleware('throttle:30,1')
+    ->name('promotions.vouchers.save');
 Route::get('/yeu-thich', [WishlistController::class, 'index'])->name('wishlist.index');
 Route::post('/yeu-thich/{product}/toggle', [WishlistController::class, 'toggle'])
     ->whereNumber('product')

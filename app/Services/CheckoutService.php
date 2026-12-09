@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\TaiKhoan;
+use App\Models\Voucher;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -52,7 +53,9 @@ class CheckoutService
         }
 
         $productQuery = Product::query()->where('trang_thai', true)->whereIn('id', array_unique($productIds));
-        if ($lockRows) $productQuery->lockForUpdate();
+        if ($lockRows) {
+            $productQuery->lockForUpdate();
+        }
         $products = $productQuery->get()->keyBy('id');
         if ($products->count() !== count(array_unique($productIds))) {
             throw ValidationException::withMessages(['cart' => 'Một sản phẩm trong giỏ hàng không còn kinh doanh.']);
@@ -64,7 +67,9 @@ class CheckoutService
             $variantQuery = ProductVariant::query()
                 ->whereIn('id', $variantIds)
                 ->where('status', 'active');
-            if ($lockRows) $variantQuery->lockForUpdate();
+            if ($lockRows) {
+                $variantQuery->lockForUpdate();
+            }
             $variants = $variantQuery->get()->keyBy('id');
             if ($variants->count() !== $variantIds->count()) {
                 throw ValidationException::withMessages(['cart' => 'Một phân loại sản phẩm không còn khả dụng. Vui lòng chọn lại.']);
@@ -107,9 +112,15 @@ class CheckoutService
             $promotionDiscount += $lineDiscount;
             $attributes = $variant?->attribute_values ?? [];
             if ($variant && $attributes === []) {
-                if ($variant->color) $attributes['Màu sắc'] = $variant->color;
-                if ($variant->size) $attributes['Kích thước'] = $variant->size;
-                if ($attributes === []) $attributes['Phân loại'] = $variant->sku;
+                if ($variant->color) {
+                    $attributes['Màu sắc'] = $variant->color;
+                }
+                if ($variant->size) {
+                    $attributes['Kích thước'] = $variant->size;
+                }
+                if ($attributes === []) {
+                    $attributes['Phân loại'] = $variant->sku;
+                }
             }
             $variantLabel = collect($attributes)->map(fn ($value, $name) => $name.': '.$value)->implode(' / ');
 
@@ -175,8 +186,7 @@ class CheckoutService
 
             if ($paymentMethod === null) {
                 throw ValidationException::withMessages([
-                    'phuong_thuc_thanh_toan_id' =>
-                    'Phương thức thanh toán không khả dụng.',
+                    'phuong_thuc_thanh_toan_id' => 'Phương thức thanh toán không khả dụng.',
                 ]);
             }
 
@@ -188,8 +198,8 @@ class CheckoutService
             );
 
             $orderCode = 'AO'
-                . now()->format('ymd')
-                . Str::upper(Str::random(8));
+                .now()->format('ymd')
+                .Str::upper(Str::random(8));
 
             $orderData = [
                 'ma_don_hang' => $orderCode,
@@ -281,7 +291,7 @@ class CheckoutService
                 }
 
                 $productLineName = $line['product']->ten_san_pham
-                    . ($line['variant_label'] !== '' ? ' ('.$line['variant_label'].')' : '');
+                    .($line['variant_label'] !== '' ? ' ('.$line['variant_label'].')' : '');
                 $itemData = [
                     'don_hang_id' => $orderId,
                     'san_pham_id' => $productId,
@@ -349,8 +359,8 @@ class CheckoutService
 
         $customerRoleId = Schema::hasTable('chuc_vus')
             ? ChucVu::query()
-            ->where('ten_chuc_vu', 'Khách hàng')
-            ->value('id')
+                ->where('ten_chuc_vu', 'Khách hàng')
+                ->value('id')
             : null;
 
         return (int) TaiKhoan::query()->create([
@@ -421,8 +431,7 @@ class CheckoutService
             )
         ) {
             throw ValidationException::withMessages([
-                'voucher_code' =>
-                'Voucher không hoạt động, đã hết hạn hoặc đã hết lượt sử dụng.',
+                'voucher_code' => 'Voucher không hoạt động, đã hết hạn hoặc đã hết lượt sử dụng.',
             ]);
         }
 
@@ -431,8 +440,7 @@ class CheckoutService
             $subtotal < (int) $voucher->don_toi_thieu
         ) {
             throw ValidationException::withMessages([
-                'voucher_code' =>
-                'Giá trị đơn hàng chưa đạt mức tối thiểu để sử dụng voucher.',
+                'voucher_code' => 'Giá trị đơn hàng chưa đạt mức tối thiểu để sử dụng voucher.',
             ]);
         }
 
@@ -473,5 +481,110 @@ class CheckoutService
             $subtotal,
             max(0, $discount)
         );
+    }
+
+    /**
+     * Đánh giá danh sách voucher khả dụng và tính mức giảm thực tế theo tạm tính đơn hàng.
+     *
+     * @param  array<int, string>  $savedCodes
+     * @return array<int, array{
+     *     voucher: Voucher,
+     *     code: string,
+     *     discount: int,
+     *     is_eligible: bool,
+     *     is_saved: bool,
+     *     is_best: bool,
+     *     missing_amount: int
+     * }>
+     */
+    public function evaluateAvailableVouchers(int $subtotal, array $savedCodes = []): array
+    {
+        if (! Schema::hasTable('vouchers') || $subtotal <= 0) {
+            return [];
+        }
+
+        $savedLookup = [];
+        foreach ($savedCodes as $rawCode) {
+            $normalized = Str::upper(trim((string) $rawCode));
+            if ($normalized !== '') {
+                $savedLookup[$normalized] = true;
+            }
+        }
+
+        $vouchers = Voucher::query()
+            ->available()
+            ->orderByDesc('id')
+            ->get();
+
+        $evaluated = [];
+        foreach ($vouchers as $voucher) {
+            $code = Str::upper(trim((string) $voucher->ma_voucher));
+            if ($code === '') {
+                continue;
+            }
+
+            $isSaved = isset($savedLookup[$code]);
+            $isPersonalLoyaltyVoucher = Str::startsWith(
+                (string) ($voucher->mo_ta ?? ''),
+                ['Đổi điểm thưởng:', 'Đổi từ điểm thưởng:']
+            );
+            if ($isPersonalLoyaltyVoucher && ! $isSaved) {
+                continue;
+            }
+
+            $minOrder = (int) ($voucher->don_toi_thieu ?? 0);
+            $isEligible = $subtotal >= $minOrder;
+            $discount = $isEligible ? $this->voucherDiscount($voucher, $subtotal) : 0;
+
+            $evaluated[] = [
+                'voucher' => $voucher,
+                'code' => $code,
+                'discount' => $discount,
+                'is_eligible' => $isEligible && $discount > 0,
+                'is_saved' => $isSaved,
+                'is_best' => false,
+                'missing_amount' => max(0, $minOrder - $subtotal),
+            ];
+        }
+
+        usort($evaluated, function (array $a, array $b): int {
+            if ($a['is_eligible'] !== $b['is_eligible']) {
+                return $a['is_eligible'] ? -1 : 1;
+            }
+
+            if ($a['discount'] !== $b['discount']) {
+                return $b['discount'] <=> $a['discount'];
+            }
+
+            if ($a['is_saved'] !== $b['is_saved']) {
+                return $a['is_saved'] ? -1 : 1;
+            }
+
+            return ((int) $b['voucher']->id) <=> ((int) $a['voucher']->id);
+        });
+
+        if (isset($evaluated[0]) && $evaluated[0]['is_eligible'] && $evaluated[0]['discount'] > 0) {
+            $evaluated[0]['is_best'] = true;
+        }
+
+        return $evaluated;
+    }
+
+    /**
+     * Tìm mã giảm giá mang lại số tiền giảm cao nhất cho đơn hàng hiện tại.
+     *
+     * @param  array<int, string>  $savedCodes
+     */
+    public function findBestVoucherCode(int $subtotal, array $savedCodes = []): ?string
+    {
+        $evaluated = $this->evaluateAvailableVouchers($subtotal, $savedCodes);
+
+        foreach ($evaluated as $item) {
+            if ($item['is_eligible'] && $item['discount'] > 0) {
+                return $item['code'];
+            }
+        }
+
+        return null;
     }
 }

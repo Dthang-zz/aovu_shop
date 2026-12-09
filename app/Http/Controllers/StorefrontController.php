@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Banner;
+use App\Models\Category;
 use App\Models\Product;
 use App\Services\CheckoutService;
 use App\Services\PromotionPricingService;
@@ -10,9 +11,11 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Session;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -69,7 +72,7 @@ class StorefrontController extends Controller
             ->values();
 
         if ($selectedCategoryIds->isNotEmpty()) {
-            $allCategoryParents = \App\Models\Category::query()
+            $allCategoryParents = Category::query()
                 ->where('trang_thai', true)
                 ->get(['id', 'danh_muc_cha_id'])
                 ->groupBy('danh_muc_cha_id');
@@ -142,7 +145,7 @@ class StorefrontController extends Controller
         $products = $query->paginate(12)->withQueryString();
         $quotes = $pricing->quotes($products->getCollection());
 
-        $flatCategories = \App\Models\Category::query()
+        $flatCategories = Category::query()
             ->where('trang_thai', true)
             ->orderBy('ten_danh_muc')
             ->get();
@@ -150,6 +153,7 @@ class StorefrontController extends Controller
         $buildCategoryTree = function ($parentId = null) use (&$buildCategoryTree, $categoriesByParent) {
             return $categoriesByParent->get($parentId, collect())->map(function ($category) use (&$buildCategoryTree) {
                 $category->setRelation('children', $buildCategoryTree($category->id));
+
                 return $category;
             });
         };
@@ -187,22 +191,33 @@ class StorefrontController extends Controller
         foreach ($variants as $variant) {
             $attributes = $variant->attribute_values ?? [];
             if ($attributes === []) {
-                if ($variant->color) $attributes['Màu sắc'] = $variant->color;
-                if ($variant->size) $attributes['Kích thước'] = $variant->size;
-                if ($attributes === []) $attributes['Phân loại'] = $variant->sku;
+                if ($variant->color) {
+                    $attributes['Màu sắc'] = $variant->color;
+                }
+                if ($variant->size) {
+                    $attributes['Kích thước'] = $variant->size;
+                }
+                if ($attributes === []) {
+                    $attributes['Phân loại'] = $variant->sku;
+                }
             }
             $variant->setAttribute('display_attributes', $attributes);
             foreach ($attributes as $name => $value) {
                 $variantAttributes[$name][$value] = true;
             }
         }
-        $variantAttributes = collect($variantAttributes)->map(fn($values) => array_keys($values))->all();
+        $variantAttributes = collect($variantAttributes)->map(fn ($values) => array_keys($values))->all();
         $reviews = collect();
         $reviewSummary = (object) ['total' => 0, 'average_rating' => null];
 
         if (Schema::hasTable('danh_gias')) {
-            $reviewSummary = DB::table('danh_gias')
-                ->where('san_pham_id', $product->id)
+            $hasReviewStatus = Schema::hasColumn('danh_gias', 'trang_thai');
+
+            $summaryQuery = DB::table('danh_gias')->where('san_pham_id', $product->id);
+            if ($hasReviewStatus) {
+                $summaryQuery->where(fn ($q) => $q->whereNull('trang_thai')->orWhere('trang_thai', 1));
+            }
+            $reviewSummary = $summaryQuery
                 ->selectRaw('COUNT(*) as total, AVG(so_sao) as average_rating')
                 ->first();
 
@@ -210,19 +225,91 @@ class StorefrontController extends Controller
                 'reviews.so_sao',
                 'reviews.noi_dung',
                 'reviews.ngay_dang',
+                'reviews.chi_tiet_don_hang_id',
                 'accounts.ho_ten as customer_name',
             ];
             $reviewColumns[] = Schema::hasColumn('danh_gias', 'phan_hoi')
                 ? 'reviews.phan_hoi'
                 : DB::raw('NULL as phan_hoi');
+            $reviewColumns[] = Schema::hasColumn('danh_gias', 'phan_loai')
+                ? 'reviews.phan_loai'
+                : DB::raw('NULL as phan_loai');
+            $reviewColumns[] = Schema::hasColumn('danh_gias', 'hinh_anh')
+                ? 'reviews.hinh_anh'
+                : DB::raw('NULL as hinh_anh');
 
-            $reviews = DB::table('danh_gias as reviews')
+            $reviewQuery = DB::table('danh_gias as reviews')
                 ->leftJoin('tai_khoans as accounts', 'accounts.id', '=', 'reviews.tai_khoan_id')
-                ->where('reviews.san_pham_id', $product->id)
+                ->where('reviews.san_pham_id', $product->id);
+
+            if ($hasReviewStatus) {
+                $reviewQuery->where(fn ($q) => $q->whereNull('reviews.trang_thai')->orWhere('reviews.trang_thai', 1));
+            }
+
+            if (Schema::hasTable('chi_tiet_don_hangs')) {
+                $reviewQuery->leftJoin('chi_tiet_don_hangs as order_items', 'order_items.id', '=', 'reviews.chi_tiet_don_hang_id');
+                $reviewColumns[] = 'order_items.ten_san_pham as snapshot_name';
+                if (Schema::hasColumn('chi_tiet_don_hangs', 'product_variant_id') && Schema::hasTable('product_variants')) {
+                    $reviewQuery->leftJoin('product_variants as review_variants', 'review_variants.id', '=', 'order_items.product_variant_id');
+                    $reviewColumns[] = 'review_variants.attribute_values as variant_attribute_values';
+                    $reviewColumns[] = 'review_variants.color as variant_color';
+                    $reviewColumns[] = 'review_variants.size as variant_size';
+                    $reviewColumns[] = 'review_variants.sku as variant_sku';
+                }
+            }
+
+            $reviews = $reviewQuery
                 ->orderByDesc('reviews.ngay_dang')
                 ->orderByDesc('reviews.id')
-                ->limit(10)
-                ->get($reviewColumns);
+                ->limit(20)
+                ->get($reviewColumns)
+                ->map(function (object $row): object {
+                    $variantLabel = trim((string) ($row->phan_loai ?? ''));
+                    if ($variantLabel === '') {
+                        $attrs = [];
+                        if (! empty($row->variant_attribute_values)) {
+                            $decoded = json_decode((string) $row->variant_attribute_values, true);
+                            if (is_array($decoded)) {
+                                $attrs = $decoded;
+                            }
+                        }
+                        if ($attrs === []) {
+                            if (! empty($row->variant_color)) {
+                                $attrs['Màu sắc'] = $row->variant_color;
+                            }
+                            if (! empty($row->variant_size)) {
+                                $attrs['Kích thước'] = $row->variant_size;
+                            }
+                        }
+                        if ($attrs !== []) {
+                            $variantLabel = collect($attrs)
+                                ->filter(fn ($val) => $val !== null && trim((string) $val) !== '')
+                                ->map(fn ($val, $key) => $key.': '.$val)
+                                ->implode(' / ');
+                        } elseif (! empty($row->snapshot_name) && preg_match('/\(([^()]+)\)\s*$/u', (string) $row->snapshot_name, $m)) {
+                            $variantLabel = trim($m[1]);
+                        }
+                    }
+
+                    $images = [];
+                    if (! empty($row->hinh_anh)) {
+                        $decodedImgs = is_array($row->hinh_anh) ? $row->hinh_anh : json_decode((string) $row->hinh_anh, true);
+                        if (is_array($decodedImgs)) {
+                            foreach ($decodedImgs as $imgPath) {
+                                if (is_string($imgPath) && trim($imgPath) !== '') {
+                                    $images[] = Str::startsWith($imgPath, ['http://', 'https://'])
+                                        ? $imgPath
+                                        : Storage::disk('public')->url($imgPath);
+                                }
+                            }
+                        }
+                    }
+
+                    $row->variant_label = $variantLabel !== '' ? $variantLabel : null;
+                    $row->review_images = $images;
+
+                    return $row;
+                });
         }
 
         return view('storefront.products.show', [
@@ -262,7 +349,7 @@ class StorefrontController extends Controller
         }
 
         $cart = $this->normalizeCart(Session::get('storefront_cart', []));
-        $key = $variant ? 'variant-' . $variant->id : 'product-' . $product->id;
+        $key = $variant ? 'variant-'.$variant->id : 'product-'.$product->id;
         $nextQuantity = (int) ($cart[$key]['quantity'] ?? 0) + (int) $data['quantity'];
         $availableStock = $variant ? (int) $variant->stock : (int) $product->so_luong_ton;
 
@@ -296,8 +383,18 @@ class StorefrontController extends Controller
                 ->with('info', 'Giỏ hàng đang trống.');
         }
 
+        $quote = $checkout->quote($cart);
+        $savedCodes = $this->resolveSavedVoucherCodes();
+        $evaluatedVouchers = $checkout->evaluateAvailableVouchers((int) $quote['subtotal'], $savedCodes);
+        $bestVoucherCode = $checkout->findBestVoucherCode((int) $quote['subtotal'], $savedCodes);
+        $bestVoucherInfo = $bestVoucherCode !== null
+            ? collect($evaluatedVouchers)->firstWhere('code', $bestVoucherCode)
+            : null;
+
         return view('storefront.cart', [
-            'quote' => $checkout->quote($cart),
+            'quote' => $quote,
+            'bestVoucherInfo' => $bestVoucherInfo,
+            'activeVoucherCode' => Session::get('checkout_voucher_code'),
         ]);
     }
 
@@ -357,7 +454,7 @@ class StorefrontController extends Controller
     }
 
     /**
-     * Trang thanh toán.
+     * Trang thanh toán (tự động chọn mã giảm giá được giảm nhiều nhất nếu khách chưa tự chọn/gỡ).
      */
     public function checkout(
         Request $request,
@@ -371,40 +468,78 @@ class StorefrontController extends Controller
                 ->with('info', 'Giỏ hàng đang trống.');
         }
 
-        // Chỉ lấy voucher tại bước thanh toán
-        $voucherCode = $request->query(
-            'voucher_code',
-            Session::get('checkout_voucher_code')
-        );
+        $baseQuote = $checkout->quote($cart, null);
+        $savedCodes = $this->resolveSavedVoucherCodes();
+        $eligibleVouchers = $checkout->evaluateAvailableVouchers((int) $baseQuote['subtotal'], $savedCodes);
+        $bestCode = $checkout->findBestVoucherCode((int) $baseQuote['subtotal'], $savedCodes);
 
-        $voucherCode = is_string($voucherCode)
-            ? trim($voucherCode)
-            : null;
+        $quote = $baseQuote;
+        $voucherCode = null;
+        $autoAppliedVoucher = false;
 
-        // Tính tổng tiền và giảm giá voucher tại checkout
-        $quote = $checkout->quote($cart, $voucherCode);
+        $queryCode = $request->query('voucher_code');
+        $queryCode = is_string($queryCode) ? trim($queryCode) : '';
+        $sessionCode = Session::get('checkout_voucher_code');
+        $sessionCode = is_string($sessionCode) ? trim($sessionCode) : '';
+        $manuallyChosen = (bool) Session::get('checkout_voucher_manual', false);
+        $manuallyRemoved = (bool) Session::get('checkout_voucher_removed_manually', false);
 
-        // Lưu mã voucher hợp lệ trong session checkout
-        if ($quote['voucher_code'] !== null) {
-            Session::put(
-                'checkout_voucher_code',
-                $quote['voucher_code']
-            );
-
+        if ($queryCode !== '') {
+            try {
+                $quote = $checkout->quote($cart, $queryCode);
+                $voucherCode = $quote['voucher_code'];
+                Session::put('checkout_voucher_manual', true);
+                Session::forget('checkout_voucher_removed_manually');
+            } catch (ValidationException) {
+                $quote = $baseQuote;
+                $voucherCode = null;
+            }
+        } elseif ($manuallyRemoved) {
+            $quote = $baseQuote;
+            $voucherCode = null;
+        } elseif ($manuallyChosen && $sessionCode !== '') {
+            try {
+                $quote = $checkout->quote($cart, $sessionCode);
+                $voucherCode = $quote['voucher_code'];
+            } catch (ValidationException) {
+                Session::forget(['checkout_voucher_code', 'checkout_voucher_manual']);
+                if ($bestCode !== null) {
+                    $quote = $checkout->quote($cart, $bestCode);
+                    $voucherCode = $quote['voucher_code'];
+                    $autoAppliedVoucher = $voucherCode !== null;
+                }
+            }
+        } elseif ($bestCode !== null) {
+            $quote = $checkout->quote($cart, $bestCode);
             $voucherCode = $quote['voucher_code'];
+            $autoAppliedVoucher = $voucherCode !== null;
         }
 
-        $paymentMethods = DB::table('phuong_thuc_thanh_toans')
-            ->where('trang_thai', true)
-            ->orderBy('id')
-            ->get();
+        if ($voucherCode !== null) {
+            Session::put('checkout_voucher_code', $voucherCode);
+        } else {
+            Session::forget('checkout_voucher_code');
+        }
+
+        $paymentMethods = Schema::hasTable('phuong_thuc_thanh_toans')
+            ? DB::table('phuong_thuc_thanh_toans')
+                ->where('trang_thai', true)
+                ->orderBy('id')
+                ->get()
+            : collect();
+
+        $customer = $this->prefillCheckoutCustomer();
 
         return view('storefront.checkout', [
             'quote' => $quote,
-            'customer' => [],
+            'customer' => $customer,
             'paymentMethods' => $paymentMethods,
             'voucherCode' => $voucherCode,
             'bankTransfer' => config('aovu_payment.bank_transfer'),
+            'eligibleVouchers' => $eligibleVouchers,
+            'autoAppliedVoucher' => $autoAppliedVoucher,
+            'savedVoucherCodes' => $savedCodes,
+            'estimatedPoints' => (int) floor(((int) ($quote['total'] ?? 0)) / 10000),
         ]);
     }
 
@@ -450,6 +585,8 @@ class StorefrontController extends Controller
         }
 
         Session::put('checkout_voucher_code', $quote['voucher_code']);
+        Session::put('checkout_voucher_manual', true);
+        Session::forget('checkout_voucher_removed_manually');
 
         // AJAX: chỉ trả dữ liệu giảm giá để checkout cập nhật tại chỗ,
         // không redirect và không làm mất thông tin người nhận đang nhập.
@@ -462,6 +599,7 @@ class StorefrontController extends Controller
                 'promotion_discount' => (int) $quote['promotion_discount'],
                 'voucher_discount' => (int) $quote['voucher_discount'],
                 'total' => (int) $quote['total'],
+                'estimated_points' => (int) floor(((int) $quote['total']) / 10000),
             ]);
         }
 
@@ -477,7 +615,11 @@ class StorefrontController extends Controller
         Request $request,
         CheckoutService $checkout
     ): JsonResponse|RedirectResponse {
-        Session::forget('checkout_voucher_code');
+        Session::forget([
+            'checkout_voucher_code',
+            'checkout_voucher_manual',
+        ]);
+        Session::put('checkout_voucher_removed_manually', true);
 
         $cart = $this->normalizeCart(Session::get('storefront_cart', []));
 
@@ -506,6 +648,7 @@ class StorefrontController extends Controller
                 'promotion_discount' => (int) $quote['promotion_discount'],
                 'voucher_discount' => (int) $quote['voucher_discount'],
                 'total' => (int) $quote['total'],
+                'estimated_points' => (int) floor(((int) $quote['total']) / 10000),
             ]);
         }
 
@@ -569,8 +712,7 @@ class StorefrontController extends Controller
 
         if (! $paymentMethod) {
             throw ValidationException::withMessages([
-                'phuong_thuc_thanh_toan_id' =>
-                'Phương thức thanh toán không khả dụng.',
+                'phuong_thuc_thanh_toan_id' => 'Phương thức thanh toán không khả dụng.',
             ]);
         }
 
@@ -599,16 +741,16 @@ class StorefrontController extends Controller
 
         if ($isBankTransfer) {
             $bank = config('aovu_payment.bank_transfer');
-            $transferContent = 'AOVU ' . $confirmation['order_code'];
+            $transferContent = 'AOVU '.$confirmation['order_code'];
 
             $qrUrl = 'https://img.vietqr.io/image/'
-                . rawurlencode((string) $bank['bank_bin'])
-                . '-'
-                . rawurlencode((string) $bank['account_number'])
-                . '-'
-                . rawurlencode((string) ($bank['qr_template'] ?? 'compact2'))
-                . '.svg?'
-                . http_build_query([
+                .rawurlencode((string) $bank['bank_bin'])
+                .'-'
+                .rawurlencode((string) $bank['account_number'])
+                .'-'
+                .rawurlencode((string) ($bank['qr_template'] ?? 'compact2'))
+                .'.svg?'
+                .http_build_query([
                     'amount' => (int) $confirmation['total'],
                     'addInfo' => $transferContent,
                     'accountName' => $bank['account_name'],
@@ -631,6 +773,8 @@ class StorefrontController extends Controller
         Session::forget([
             'storefront_cart',
             'checkout_voucher_code',
+            'checkout_voucher_manual',
+            'checkout_voucher_removed_manually',
         ]);
 
         Session::put(
@@ -667,6 +811,67 @@ class StorefrontController extends Controller
         ]);
     }
 
+    /**
+     * @return array<int, string>
+     */
+    private function resolveSavedVoucherCodes(): array
+    {
+        $codes = collect((array) Session::get('saved_voucher_codes', []))
+            ->map(fn ($code): string => Str::upper(trim((string) $code)))
+            ->filter();
+
+        if (Auth::check() && Schema::hasTable('tai_khoan_vouchers') && Schema::hasTable('vouchers')) {
+            $dbCodes = DB::table('tai_khoan_vouchers')
+                ->join('vouchers', 'vouchers.id', '=', 'tai_khoan_vouchers.voucher_id')
+                ->where('tai_khoan_vouchers.tai_khoan_id', (int) Auth::id())
+                ->pluck('vouchers.ma_voucher')
+                ->map(fn ($code): string => Str::upper(trim((string) $code)))
+                ->filter();
+
+            $codes = $codes->merge($dbCodes);
+        }
+
+        return $codes->unique()->values()->all();
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function prefillCheckoutCustomer(): array
+    {
+        if (! Auth::check()) {
+            return [];
+        }
+
+        $user = Auth::user();
+        $addressText = '';
+
+        if (Schema::hasTable('dia_chis')) {
+            $defaultAddr = DB::table('dia_chis')
+                ->where('tai_khoan_id', (int) $user->id)
+                ->orderByDesc('mac_dinh')
+                ->orderByDesc('id')
+                ->first();
+
+            if ($defaultAddr !== null) {
+                $parts = array_filter([
+                    trim((string) ($defaultAddr->dia_chi_chi_tiet ?? '')),
+                    trim((string) ($defaultAddr->phuong_xa ?? '')),
+                    trim((string) ($defaultAddr->quan_huyen ?? '')),
+                    trim((string) ($defaultAddr->tinh_thanh ?? '')),
+                ]);
+                $addressText = implode(', ', $parts);
+            }
+        }
+
+        return [
+            'ten_nguoi_nhan' => (string) ($user->ho_ten ?? ''),
+            'email_nguoi_nhan' => (string) ($user->email ?? ''),
+            'sdt_nguoi_nhan' => (string) ($user->so_dien_thoai ?? ''),
+            'dia_chi_nguoi_nhan' => $addressText,
+        ];
+    }
+
     /** Normalize and merge cart rows while keeping each selected variant separate. */
     private function normalizeCart(array $cart): array
     {
@@ -679,13 +884,14 @@ class StorefrontController extends Controller
                 continue;
             }
             $variantId = ($variantId !== false && $variantId > 0) ? (int) $variantId : null;
-            $key = $variantId ? 'variant-' . $variantId : 'product-' . $productId;
+            $key = $variantId ? 'variant-'.$variantId : 'product-'.$productId;
             $normalized[$key] = [
                 'product_id' => (int) $productId,
                 'variant_id' => $variantId,
                 'quantity' => (int) (($normalized[$key]['quantity'] ?? 0) + $quantity),
             ];
         }
+
         return $normalized;
     }
 }

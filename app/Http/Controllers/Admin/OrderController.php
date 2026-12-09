@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Order;
+use App\Services\CustomerOrderService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -128,6 +129,13 @@ class OrderController extends Controller
 
             $record->update($changes);
 
+            if ($targetStatus === Order::STATUS_COMPLETED && ! empty($record->tai_khoan_id)) {
+                app(CustomerOrderService::class)->awardLoyaltyPoints(
+                    $record,
+                    (int) $record->tai_khoan_id
+                );
+            }
+
             if (Schema::hasTable('lich_su_trang_thai_don_hangs')) {
                 DB::table('lich_su_trang_thai_don_hangs')->insert([
                     'don_hang_id' => $record->getKey(),
@@ -162,10 +170,10 @@ class OrderController extends Controller
     {
         return Schema::hasTable('lich_su_trang_thai_don_hangs')
             ? DB::table('lich_su_trang_thai_don_hangs')
-            ->where('don_hang_id', $orderId)
-            ->orderByDesc('ngay_cap_nhat')
-            ->orderByDesc('id')
-            ->get()
+                ->where('don_hang_id', $orderId)
+                ->orderByDesc('ngay_cap_nhat')
+                ->orderByDesc('id')
+                ->get()
             : collect();
     }
 
@@ -180,7 +188,9 @@ class OrderController extends Controller
 
         $columns = ['san_pham_id', 'so_luong'];
         $hasVariantColumn = Schema::hasColumn('chi_tiet_don_hangs', 'product_variant_id');
-        if ($hasVariantColumn) $columns[] = 'product_variant_id';
+        if ($hasVariantColumn) {
+            $columns[] = 'product_variant_id';
+        }
 
         foreach (DB::table('chi_tiet_don_hangs')->where('don_hang_id', $orderId)->whereNotNull('san_pham_id')->get($columns) as $item) {
             if ($hasVariantColumn && ! empty($item->product_variant_id) && Schema::hasTable('product_variants')) {

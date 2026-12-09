@@ -475,7 +475,20 @@ class CustomerOrderService
                 ]);
             }
 
-            return Review::query()->create([
+            $variantLabel = null;
+            if (! empty($matchedItem->product_variant_id) && Schema::hasTable('product_variants')) {
+                $variantRow = DB::table('product_variants')->where('id', $matchedItem->product_variant_id)->first();
+                if ($variantRow !== null) {
+                    $resolved = $this->resolveVariantLabel($variantRow);
+                    $variantLabel = $resolved !== '' ? $resolved : null;
+                }
+            }
+            if (! $variantLabel) {
+                [, $parsedVariant] = $this->splitSnapshotNameAndVariant((string) ($matchedItem->ten_san_pham ?? ''), null);
+                $variantLabel = $parsedVariant ?: null;
+            }
+
+            $reviewAttributes = [
                 'san_pham_id' => $productId,
                 'tai_khoan_id' => $accountId,
                 'chi_tiet_don_hang_id' => (int) $matchedItem->id,
@@ -483,7 +496,16 @@ class CustomerOrderService
                 'noi_dung' => $comment,
                 'ngay_dang' => now(),
                 'trang_thai' => Review::STATUS_VISIBLE,
-            ]);
+            ];
+
+            if (Schema::hasColumn('danh_gias', 'phan_loai')) {
+                $reviewAttributes['phan_loai'] = $variantLabel;
+            }
+            if (Schema::hasColumn('danh_gias', 'hinh_anh') && ! empty($payload['image_paths'])) {
+                $reviewAttributes['hinh_anh'] = array_values((array) $payload['image_paths']);
+            }
+
+            return Review::query()->create($reviewAttributes);
         });
     }
 
@@ -668,6 +690,29 @@ class CustomerOrderService
 
             $review = $reviewsByItemId->get((int) $item->id)
                 ?? ($productId ? $reviewsByProductId->get($productId) : null);
+
+            if ($review !== null) {
+                $review->variant_label = trim((string) ($review->phan_loai ?? '')) !== ''
+                    ? trim((string) $review->phan_loai)
+                    : $variantLabel;
+
+                $reviewImages = [];
+                if (! empty($review->hinh_anh)) {
+                    $decodedImages = is_array($review->hinh_anh)
+                        ? $review->hinh_anh
+                        : json_decode((string) $review->hinh_anh, true);
+                    if (is_array($decodedImages)) {
+                        foreach ($decodedImages as $imgPath) {
+                            if (is_string($imgPath) && trim($imgPath) !== '') {
+                                $reviewImages[] = Str::startsWith($imgPath, ['http://', 'https://'])
+                                    ? $imgPath
+                                    : Storage::disk('public')->url($imgPath);
+                            }
+                        }
+                    }
+                }
+                $review->review_images = $reviewImages;
+            }
 
             $item->review = $review;
             $item->is_reviewed = $review !== null;
@@ -863,7 +908,7 @@ class CustomerOrderService
     /**
      * Cộng điểm thưởng cho tài khoản khi đơn hàng hoàn thành (1 điểm / 10.000₫, tối đa 1 lần/đơn).
      */
-    private function awardLoyaltyPoints(object $order, int $accountId): void
+    public function awardLoyaltyPoints(object $order, int $accountId): void
     {
         if (! Schema::hasTable('doi_diem_lich_sus') || ! Schema::hasColumn('tai_khoans', 'diem_tich_luy')) {
             return;

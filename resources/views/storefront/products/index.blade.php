@@ -691,8 +691,18 @@
                                     ? $imagePath
                                     : \Illuminate\Support\Facades\Storage::url($imagePath))
                                 : null;
+                            $isWishlisted = in_array((int) $product->id, $wishlistProductIds ?? [], true);
                         @endphp
-                        <article class="shop-card">
+                        <article class="shop-card" style="position:relative">
+                            <form method="POST" action="{{ route('wishlist.toggle', $product) }}" style="position:absolute;top:10px;right:10px;z-index:3;margin:0">
+                                @csrf
+                                <button type="submit"
+                                    title="{{ $isWishlisted ? 'Bỏ khỏi yêu thích' : 'Thêm vào yêu thích' }}"
+                                    aria-label="{{ $isWishlisted ? 'Bỏ khỏi yêu thích' : 'Thêm vào yêu thích' }}"
+                                    style="width:34px;height:34px;border-radius:50%;border:1px solid {{ $isWishlisted ? '#fda4af' : '#e2e8f0' }};background:{{ $isWishlisted ? '#fff1f2' : 'rgba(255,255,255,.92)' }};color:{{ $isWishlisted ? '#e11d48' : '#64748b' }};font-size:16px;line-height:1;cursor:pointer;display:grid;place-items:center;box-shadow:0 4px 10px rgba(15,23,42,.08)">
+                                    {{ $isWishlisted ? '♥' : '♡' }}
+                                </button>
+                            </form>
                             <a class="shop-card-image" href="{{ route('shop.products.show', $product) }}">
                                 @if ($imageUrl)
                                     <img src="{{ $imageUrl }}" alt="{{ $product->ten_san_pham }}" loading="lazy"

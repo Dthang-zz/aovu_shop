@@ -2,17 +2,18 @@
 
 namespace App\Http\Controllers\Auth;
 
-
 use App\Http\Controllers\Controller;
 use App\Models\ChucVu;
+use App\Models\DonHang;
 use App\Models\TaiKhoan;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
-use App\Models\DonHang;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
@@ -67,10 +68,10 @@ class AuthController extends Controller
         $account = auth()->user();
         $data = $request->validate([
             'ho_ten' => ['required', 'string', 'max:50'],
-            'email' => ['required', 'email', 'max:255', \Illuminate\Validation\Rule::unique('tai_khoans', 'email')->ignore($account->getKey())],
+            'email' => ['required', 'email', 'max:255', Rule::unique('tai_khoans', 'email')->ignore($account->getKey())],
             'so_dien_thoai' => ['nullable', 'string', 'max:15'],
             'ngay_sinh' => ['nullable', 'date', 'before:today'],
-            'gioi_tinh' => ['nullable', \Illuminate\Validation\Rule::in(['0', '1', '2'])],
+            'gioi_tinh' => ['nullable', Rule::in(['0', '1', '2'])],
             'size_thuong_mac' => ['nullable', 'string', 'max:20'],
             'phong_cach' => ['nullable', 'string', 'max:100'],
             'chieu_cao' => ['nullable', 'integer', 'min:80', 'max:250'],
@@ -85,7 +86,7 @@ class AuthController extends Controller
         unset($data['anh_dai_dien']);
 
         if ($avatar) {
-            if ($account->anh_dai_dien && ! \Illuminate\Support\Str::startsWith($account->anh_dai_dien, ['http://', 'https://'])) {
+            if ($account->anh_dai_dien && ! Str::startsWith($account->anh_dai_dien, ['http://', 'https://'])) {
                 Storage::disk('public')->delete($account->anh_dai_dien);
             }
             $data['anh_dai_dien'] = $avatar->store('avatars', 'public');
@@ -95,7 +96,6 @@ class AuthController extends Controller
 
         return redirect()->route('account.profile')->with('success', 'Thông tin tài khoản đã được cập nhật.');
     }
-
 
     public function updatePassword(Request $request)
     {
@@ -108,6 +108,7 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['password_current' => 'Mật khẩu hiện tại không đúng.']);
         }
         $account->update(['mat_khau' => $data['password']]);
+
         return redirect()->route('account.profile')->with('success', 'Đã đổi mật khẩu.');
     }
 
@@ -128,6 +129,7 @@ class AuthController extends Controller
 
         $request->session()->regenerate();
         $account = Auth::user()->load('chucVu');
+        $this->syncGuestWishlistAndVouchers($request, (int) $account->id);
 
         return $this->redirectByRole($account);
     }
@@ -139,7 +141,7 @@ class AuthController extends Controller
             'email' => ['required', 'email', 'max:255', 'unique:tai_khoans,email'],
             'so_dien_thoai' => ['nullable', 'string', 'max:15'],
             'ngay_sinh' => ['nullable', 'date', 'before:today'],
-            'gioi_tinh' => ['nullable', \Illuminate\Validation\Rule::in(['0', '1', '2'])],
+            'gioi_tinh' => ['nullable', Rule::in(['0', '1', '2'])],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'terms' => ['accepted'],
         ], [
@@ -161,9 +163,73 @@ class AuthController extends Controller
         ]);
         Auth::login($account);
         $request->session()->regenerate();
+        $this->syncGuestWishlistAndVouchers($request, (int) $account->id);
 
         return redirect()->route('shop.products.index')
             ->with('success', 'Đăng ký thành công. Chào mừng bạn đến AOVU Shop!');
+    }
+
+    /**
+     * Đồng bộ sản phẩm yêu thích và mã giảm giá đã lưu trong session khách sang tài khoản.
+     */
+    private function syncGuestWishlistAndVouchers(Request $request, int $accountId): void
+    {
+        $guestWishlistIds = array_values(array_unique(array_filter(
+            array_map('intval', (array) $request->session()->pull('storefront_wishlist', [])),
+            fn (int $id): bool => $id > 0
+        )));
+
+        if ($guestWishlistIds !== [] && Schema::hasTable('yeu_thichs') && Schema::hasTable('san_phams')) {
+            $validProductIds = DB::table('san_phams')
+                ->whereIn('id', $guestWishlistIds)
+                ->pluck('id')
+                ->map(fn ($id): int => (int) $id)
+                ->all();
+
+            $existingIds = DB::table('yeu_thichs')
+                ->where('tai_khoan_id', $accountId)
+                ->pluck('san_pham_id')
+                ->map(fn ($id): int => (int) $id)
+                ->all();
+
+            foreach (array_diff($validProductIds, $existingIds) as $productId) {
+                DB::table('yeu_thichs')->insert([
+                    'tai_khoan_id' => $accountId,
+                    'san_pham_id' => $productId,
+                    'ngay_them' => now(),
+                ]);
+            }
+        }
+
+        $savedCodes = collect((array) $request->session()->get('saved_voucher_codes', []))
+            ->map(fn ($code): string => Str::upper(trim((string) $code)))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($savedCodes !== [] && Schema::hasTable('tai_khoan_vouchers') && Schema::hasTable('vouchers')) {
+            $voucherIds = DB::table('vouchers')
+                ->whereIn('ma_voucher', $savedCodes)
+                ->pluck('id')
+                ->map(fn ($id): int => (int) $id)
+                ->all();
+
+            $existingVoucherIds = DB::table('tai_khoan_vouchers')
+                ->where('tai_khoan_id', $accountId)
+                ->pluck('voucher_id')
+                ->map(fn ($id): int => (int) $id)
+                ->all();
+
+            foreach (array_diff($voucherIds, $existingVoucherIds) as $voucherId) {
+                DB::table('tai_khoan_vouchers')->insert([
+                    'tai_khoan_id' => $accountId,
+                    'voucher_id' => $voucherId,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+        }
     }
 
     public function logout(Request $request)
@@ -171,6 +237,7 @@ class AuthController extends Controller
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+
         return redirect()->route('shop.products.index')->with('success', 'Bạn đã đăng xuất.');
     }
 }

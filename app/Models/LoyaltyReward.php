@@ -6,11 +6,16 @@ use Illuminate\Database\Eloquent\Model;
 
 class LoyaltyReward extends Model
 {
+    public const TYPE_VOUCHER = 'voucher';
+
+    public const TYPE_GIFT = 'gift';
+
     protected $table = 'phan_quas';
 
     protected $fillable = [
         'ten_qua',
         'mo_ta',
+        'loai_qua',
         'diem_can',
         'loai_giam',
         'gia_tri_giam',

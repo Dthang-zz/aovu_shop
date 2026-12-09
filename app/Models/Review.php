@@ -20,6 +20,8 @@ class Review extends Model
         'chi_tiet_don_hang_id',
         'so_sao',
         'noi_dung',
+        'phan_loai',
+        'hinh_anh',
         'phan_hoi',
         'ngay_dang',
         'trang_thai',
@@ -32,6 +34,7 @@ class Review extends Model
             'tai_khoan_id' => 'integer',
             'chi_tiet_don_hang_id' => 'integer',
             'so_sao' => 'integer',
+            'hinh_anh' => 'array',
             'ngay_dang' => 'datetime',
         ];
     }

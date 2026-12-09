@@ -279,6 +279,11 @@
                                                     @endfor
                                                     <strong class="text-dark small ml-1">{{ (int) $item->review->so_sao }}/5 sao</strong>
                                                 </span>
+                                                @if (!empty($item->review->variant_label))
+                                                    <span class="badge badge-light border text-secondary px-2 py-1">
+                                                        Phân loại: {{ $item->review->variant_label }}
+                                                    </span>
+                                                @endif
                                             </div>
                                             @if (!empty($item->review->ngay_dang))
                                                 <small class="text-muted">{{ \Illuminate\Support\Carbon::parse($item->review->ngay_dang)->format('d/m/Y H:i') }}</small>
@@ -286,6 +291,16 @@
                                         </div>
                                         @if (!empty($item->review->noi_dung))
                                             <p class="mb-0 mt-2 small text-dark text-break">{{ $item->review->noi_dung }}</p>
+                                        @endif
+                                        @if (!empty($item->review->review_images))
+                                            <div class="d-flex flex-wrap mt-2" style="gap: 8px;">
+                                                @foreach ($item->review->review_images as $reviewImageUrl)
+                                                    <a href="{{ $reviewImageUrl }}" target="_blank" rel="noopener">
+                                                        <img src="{{ $reviewImageUrl }}" alt="Ảnh đánh giá"
+                                                            style="width: 68px; height: 68px; object-fit: cover; border-radius: 8px; border: 1px solid #dee2e6;">
+                                                    </a>
+                                                @endforeach
+                                            </div>
                                         @endif
                                         @if (!empty($item->review->phan_hoi))
                                             <div class="bg-white border rounded p-2 mt-2 small">
@@ -300,15 +315,20 @@
                                         $selectedStars = $isCurrentOldItem ? (int) old('so_sao', 5) : 5;
                                     @endphp
                                     <div class="review-box">
-                                        <form action="{{ route('account.orders.reviews.store', $order->id) }}" method="POST">
+                                        <form action="{{ route('account.orders.reviews.store', $order->id) }}" method="POST" enctype="multipart/form-data">
                                             @csrf
                                             <input type="hidden" name="chi_tiet_don_hang_id" value="{{ $item->id }}">
                                             <input type="hidden" name="san_pham_id" value="{{ $item->product_id }}">
 
                                             <div class="d-flex flex-wrap justify-content-between align-items-center mb-2" style="gap: 8px;">
-                                                <strong class="small text-dark">
-                                                    <i class="far fa-star text-warning mr-1"></i>Đánh giá sản phẩm này
-                                                </strong>
+                                                <div>
+                                                    <strong class="small text-dark">
+                                                        <i class="far fa-star text-warning mr-1"></i>Đánh giá sản phẩm này
+                                                    </strong>
+                                                    @if (!empty($item->variant_label))
+                                                        <span class="badge badge-light border text-secondary ml-1">Phân loại: {{ $item->variant_label }}</span>
+                                                    @endif
+                                                </div>
                                                 <div class="star-rating-group" role="radiogroup" aria-label="Chọn số sao từ 1 đến 5">
                                                     @for ($star = 5; $star >= 1; $star--)
                                                         <input type="radio"
@@ -328,7 +348,18 @@
                                                     placeholder="Chia sẻ cảm nhận của bạn về chất liệu, form dáng sản phẩm..." required>{{ $isCurrentOldItem ? old('noi_dung') : '' }}</textarea>
                                             </div>
 
-                                            <div class="text-right">
+                                            <div class="d-flex flex-wrap justify-content-between align-items-center" style="gap: 10px;">
+                                                <div class="small text-muted">
+                                                    <label class="mb-0 font-weight-bold text-secondary mr-2" for="review-images-{{ $item->id }}">
+                                                        <i class="far fa-image mr-1"></i>Hình ảnh thực tế (tối đa 3 ảnh):
+                                                    </label>
+                                                    <input type="file"
+                                                        id="review-images-{{ $item->id }}"
+                                                        name="hinh_anh[]"
+                                                        accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                                                        multiple
+                                                        class="form-control-file d-inline-block w-auto small">
+                                                </div>
                                                 <button type="submit" class="btn btn-dark btn-sm font-weight-bold px-3">
                                                     Gửi đánh giá
                                                 </button>

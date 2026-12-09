@@ -125,13 +125,32 @@ class AccountOrderController extends Controller
                 'san_pham_id' => ['nullable', 'integer', 'min:1'],
                 'so_sao' => ['required', 'integer', 'between:1,5'],
                 'noi_dung' => ['required', 'string', 'max:2000'],
+                'hinh_anh' => ['nullable', 'array', 'max:3'],
+                'hinh_anh.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:3072'],
             ], [
                 'so_sao.required' => 'Vui lòng chọn số sao đánh giá từ 1 đến 5.',
                 'so_sao.integer' => 'Số sao đánh giá không hợp lệ.',
                 'so_sao.between' => 'Số sao đánh giá phải nằm trong khoảng từ 1 đến 5 sao.',
                 'noi_dung.required' => 'Vui lòng nhập nội dung đánh giá sản phẩm.',
                 'noi_dung.max' => 'Nội dung đánh giá không vượt quá 2000 ký tự.',
+                'hinh_anh.max' => 'Chỉ được tải lên tối đa 3 hình ảnh cho mỗi đánh giá.',
+                'hinh_anh.*.image' => 'Tệp đính kèm phải là hình ảnh hợp lệ.',
+                'hinh_anh.*.mimes' => 'Hình ảnh đánh giá chỉ hỗ trợ JPG, PNG hoặc WebP.',
+                'hinh_anh.*.max' => 'Mỗi hình ảnh đánh giá không vượt quá 3MB.',
             ]);
+
+            $imagePaths = [];
+            if ($request->hasFile('hinh_anh')) {
+                foreach ((array) $request->file('hinh_anh') as $imageFile) {
+                    if ($imageFile && $imageFile->isValid()) {
+                        $stored = $imageFile->store('reviews', 'public');
+                        if ($stored !== false) {
+                            $imagePaths[] = $stored;
+                        }
+                    }
+                }
+            }
+            $validated['image_paths'] = $imagePaths;
 
             $review = $orderService->submitReview($order, (int) Auth::id(), $validated);
         } catch (ValidationException $exception) {

@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\ReturnRequest;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Session;
@@ -78,9 +79,27 @@ class AppServiceProvider extends ServiceProvider
                 }
             }
 
+            $wishlistProductIds = [];
+            if (Auth::check() && Schema::hasTable('yeu_thichs')) {
+                $wishlistProductIds = DB::table('yeu_thichs')
+                    ->where('tai_khoan_id', (int) Auth::id())
+                    ->pluck('san_pham_id')
+                    ->map(fn ($id): int => (int) $id)
+                    ->unique()
+                    ->values()
+                    ->all();
+            } else {
+                $wishlistProductIds = array_values(array_unique(array_filter(
+                    array_map('intval', (array) Session::get('storefront_wishlist', [])),
+                    fn (int $id): bool => $id > 0
+                )));
+            }
+
             $view->with([
                 'navCategories' => $navCategories,
                 'cartItemCount' => $cartItemCount,
+                'wishlistProductIds' => $wishlistProductIds,
+                'wishlistCount' => count($wishlistProductIds),
             ]);
         });
     }

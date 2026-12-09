@@ -683,7 +683,8 @@
                 class="{{ request()->routeIs('promotions.*') ? 'active' : '' }}">KHUYẾN MÃI</a>
             <a href="{{ Route::has('news.index') ? route('news.index') : '#' }}"
                 class="{{ request()->routeIs('news.*') ? 'active' : '' }}">TIN TỨC</a>
-            <a href="{{ url('/lien-he') }}">LIÊN HỆ</a>
+            <a href="{{ route('contact') }}"
+                class="{{ request()->routeIs('contact*') ? 'active' : '' }}">LIÊN HỆ</a>
         </nav>
         <div class="aovu-actions">
             <a class="aovu-action" href="{{ Route::has('wishlist.index') ? route('wishlist.index') : '#' }}" title="Sản phẩm yêu thích">♡ YÊU THÍCH</a>
