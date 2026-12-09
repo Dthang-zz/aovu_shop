@@ -151,7 +151,6 @@ class AccountOrderController extends Controller
                 }
             }
             $validated['image_paths'] = $imagePaths;
-
             $review = $orderService->submitReview($order, (int) Auth::id(), $validated);
         } catch (ValidationException $exception) {
             if ($request->expectsJson()) {

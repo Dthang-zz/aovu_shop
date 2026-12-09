@@ -275,7 +275,14 @@ class ClientExtensionsTest extends TestCase
             'voucher_id' => $bestVoucher->id,
         ]);
 
-        // Visit checkout with 500.000đ cart -> system auto-selects SAVE65K (65k > 25k, while VIP150K is ineligible)
+        // Add product to authenticated user's cart via endpoint (persists in gio_hangs + session)
+        $this->actingAs($customer)
+            ->post(route('shop.cart.items.store'), [
+                'product_id' => $product->id,
+                'quantity' => 1,
+            ])
+            ->assertRedirect(route('shop.cart'));
+
         $cartSession = [
             'product-'.$product->id => [
                 'product_id' => $product->id,
@@ -285,7 +292,6 @@ class ClientExtensionsTest extends TestCase
         ];
 
         $this->actingAs($customer)
-            ->withSession(['storefront_cart' => $cartSession])
             ->get(route('shop.checkout'))
             ->assertOk()
             ->assertSessionHas('checkout_voucher_code', 'SAVE65K')
@@ -302,7 +308,17 @@ class ClientExtensionsTest extends TestCase
             ->assertSee('Mã giảm giá đang áp dụng cho giỏ hàng')
             ->assertSee('SAVE65K');
 
-        // Placing order with the auto-applied voucher records discount and renders checkout-success
+        // Removing voucher manually prevents unwanted auto-reapply on checkout
+        $this->actingAs($customer)
+            ->post(route('shop.checkout.voucher.remove'))
+            ->assertRedirect(route('shop.checkout'));
+
+        $this->actingAs($customer)
+            ->get(route('shop.checkout'))
+            ->assertOk()
+            ->assertSessionMissing('checkout_voucher_code');
+
+        // Re-apply SAVE65K, place order, and verify discount + checkout-success
         $paymentMethodId = DB::table('phuong_thuc_thanh_toans')->where('trang_thai', true)->value('id')
             ?? DB::table('phuong_thuc_thanh_toans')->insertGetId([
                 'ten_phuong_thuc' => 'Thanh toán khi nhận hàng (COD)',
@@ -311,7 +327,6 @@ class ClientExtensionsTest extends TestCase
             ]);
 
         $this->actingAs($customer)
-            ->withSession(['storefront_cart' => $cartSession, 'checkout_voucher_code' => 'SAVE65K'])
             ->post(route('shop.checkout.store'), [
                 'ten_nguoi_nhan' => 'Khách Hàng Test',
                 'email_nguoi_nhan' => 'voucher@example.test',
@@ -332,21 +347,6 @@ class ClientExtensionsTest extends TestCase
             'voucher_id' => $bestVoucher->id,
             'tong_tien' => 435000,
         ]);
-
-        // Removing voucher manually prevents unwanted auto-reapply on next cart
-        $this->actingAs($customer)
-            ->withSession(['storefront_cart' => $cartSession, 'checkout_voucher_code' => 'SAVE65K'])
-            ->post(route('shop.checkout.voucher.remove'))
-            ->assertRedirect(route('shop.checkout'));
-
-        $this->actingAs($customer)
-            ->withSession([
-                'storefront_cart' => $cartSession,
-                'checkout_voucher_removed_manually' => true,
-            ])
-            ->get(route('shop.checkout'))
-            ->assertOk()
-            ->assertSessionMissing('checkout_voucher_code');
     }
 
     public function test_guest_and_authenticated_user_can_toggle_wishlist_and_sync_on_login(): void

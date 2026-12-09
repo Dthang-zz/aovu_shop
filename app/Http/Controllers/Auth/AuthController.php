@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ChucVu;
 use App\Models\DonHang;
 use App\Models\TaiKhoan;
+use App\Services\CartService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -112,7 +113,7 @@ class AuthController extends Controller
         return redirect()->route('account.profile')->with('success', 'Đã đổi mật khẩu.');
     }
 
-    public function login(Request $request)
+    public function login(Request $request, CartService $cartService)
     {
         $credentials = $request->validate(['email' => ['required', 'email'], 'password' => ['required', 'string']]);
         $email = Str::lower(trim($credentials['email']));
@@ -129,12 +130,13 @@ class AuthController extends Controller
 
         $request->session()->regenerate();
         $account = Auth::user()->load('chucVu');
+        $cartService->mergeSessionToAccount((int) $account->getKey());
         $this->syncGuestWishlistAndVouchers($request, (int) $account->id);
 
         return $this->redirectByRole($account);
     }
 
-    public function register(Request $request)
+    public function register(Request $request, CartService $cartService)
     {
         $data = $request->validate([
             'ho_ten' => ['required', 'string', 'max:50'],
@@ -163,6 +165,7 @@ class AuthController extends Controller
         ]);
         Auth::login($account);
         $request->session()->regenerate();
+        $cartService->mergeSessionToAccount((int) $account->getKey());
         $this->syncGuestWishlistAndVouchers($request, (int) $account->id);
 
         return redirect()->route('shop.products.index')

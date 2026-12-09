@@ -1,6 +1,13 @@
-@extends('layouts.storefront')
+@extends('layouts.client')
 
 @section('title', 'Kết quả thanh toán VNPay - AOVU Shop')
+@section('eyebrow', 'AOVU / THANH TOÁN')
+@section('page_heading', 'Thanh toán VNPay chưa hoàn tất')
+@section('page_subtitle', 'Vui lòng kiểm tra thông tin đơn hàng và thử lại nếu cần.')
+
+@push('styles')
+    @include('partials.storefront-bootstrap')
+@endpush
 
 @section('content')
     <div class="card storefront-card mx-auto text-center" style="max-width:640px;border-radius:16px;">

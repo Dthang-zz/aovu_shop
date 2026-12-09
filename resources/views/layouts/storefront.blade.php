@@ -536,24 +536,26 @@
             </form>
 
             <div class="shop-actions">
+                @php $headerCartCount = (int) ($cartCount ?? $cartItemCount ?? 0); @endphp
                 <a class="shop-icon" href="{{ route('shop.cart') }}" title="Giỏ hàng" aria-label="Giỏ hàng">
                     <i class="fas fa-shopping-bag"></i>
-                    @if ($cartItemCount > 0)
-                        <span class="cart-badge">{{ $cartItemCount > 99 ? '99+' : $cartItemCount }}</span>
-                    @endif
+                    <span id="header-cart-count" class="cart-badge {{ $headerCartCount > 0 ? '' : 'd-none' }}">{{ $headerCartCount > 99 ? '99+' : $headerCartCount }}</span>
                 </a>
                 @auth
+                    <a class="auth-link" href="{{ route('account.orders.index') }}" title="Lịch sử đơn hàng">Đơn hàng của tôi</a>
                     <div class="dropdown d-none d-md-block">
                         <a class="auth-link dropdown-toggle d-inline-flex align-items-center" href="#" id="accountDropdown" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
                             <i class="far fa-user mr-1"></i>{{ auth()->user()->ho_ten }}
                         </a>
                         <div class="dropdown-menu dropdown-menu-right" aria-labelledby="accountDropdown">
+                            <a class="dropdown-item" href="{{ route('account.orders.index') }}"><i class="fas fa-receipt mr-2 text-muted"></i>Lịch sử đơn hàng</a>
+                            <a class="dropdown-item" href="{{ route('account.addresses.index') }}"><i class="fas fa-map-marker-alt mr-2 text-muted"></i>Sổ địa chỉ</a>
                             <a class="dropdown-item" href="{{ route('account.profile') }}"><i class="far fa-id-card mr-2 text-muted"></i>Tài khoản của tôi</a>
                             @if (method_exists(auth()->user(), 'isAdmin') && auth()->user()->isAdmin())
                                 <a class="dropdown-item" href="{{ route('admin.dashboard') }}"><i class="fas fa-tachometer-alt mr-2 text-muted"></i>Trang quản trị</a>
                             @endif
                             <div class="dropdown-divider"></div>
-                            <form method="POST" action="{{ route('logout') }}">
+                            <form method="POST" action="{{ route('logout') }}" class="m-0">
                                 @csrf
                                 <button type="submit" class="dropdown-item text-danger"><i class="fas fa-sign-out-alt mr-2"></i>Đăng xuất</button>
                             </form>

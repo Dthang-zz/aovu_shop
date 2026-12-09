@@ -41,4 +41,29 @@ return [
         ],
     ],
 
+    'ghn' => [
+        'token' => env('GHN_TOKEN'),
+        'shop_id' => env('GHN_SHOP_ID'),
+        'base_url' => rtrim((string) env('GHN_BASE_URL', 'https://online-gateway.ghn.vn/shiip/public-api'), '/'),
+        'service_type_id' => (int) env('GHN_SERVICE_TYPE_ID', 2),
+        'from_district_id' => env('GHN_FROM_DISTRICT_ID'),
+        'from_ward_code' => env('GHN_FROM_WARD_CODE'),
+        'default_weight' => (int) env('GHN_DEFAULT_WEIGHT', 500),
+        'default_length' => (int) env('GHN_DEFAULT_LENGTH', 25),
+        'default_width' => (int) env('GHN_DEFAULT_WIDTH', 20),
+        'default_height' => (int) env('GHN_DEFAULT_HEIGHT', 10),
+        'timeout' => (int) env('GHN_TIMEOUT', 4),
+    ],
+
+    'vnpay' => [
+        'tmn_code' => env('VNPAY_TMN_CODE', 'AOVUTEST'),
+        'hash_secret' => env('VNPAY_HASH_SECRET', 'AOVUSANDBOXSECRETKEY123456789012'),
+        'url' => env('VNPAY_URL', 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html'),
+        'return_url' => env('VNPAY_RETURN_URL', rtrim((string) env('APP_URL', 'http://localhost:8000'), '/').'/checkout/vnpay/return'),
+        'version' => env('VNPAY_VERSION', '2.1.0'),
+        'curr_code' => env('VNPAY_CURR_CODE', 'VND'),
+        'locale' => env('VNPAY_LOCALE', 'vn'),
+        'expire_minutes' => (int) env('VNPAY_EXPIRE_MINUTES', 15),
+    ],
+
 ];

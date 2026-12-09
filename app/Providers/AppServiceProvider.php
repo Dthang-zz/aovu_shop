@@ -5,6 +5,8 @@ namespace App\Providers;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\ReturnRequest;
+use App\Services\CartService;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -27,6 +29,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Paginator::useBootstrapFour();
+
         View::composer('layouts.admin', function ($view): void {
             $pendingOrderCount = Schema::hasTable('don_hangs') && Schema::hasColumn('don_hangs', 'trang_thai')
                 ? DB::table('don_hangs')->where('trang_thai', 0)->count()
@@ -95,9 +99,12 @@ class AppServiceProvider extends ServiceProvider
                 )));
             }
 
+            $cartCount = app(CartService::class)->count();
+
             $view->with([
                 'navCategories' => $navCategories,
-                'cartItemCount' => $cartItemCount,
+                'cartItemCount' => $cartCount ?: $cartItemCount,
+                'cartCount' => $cartCount,
                 'wishlistProductIds' => $wishlistProductIds,
                 'wishlistCount' => count($wishlistProductIds),
             ]);

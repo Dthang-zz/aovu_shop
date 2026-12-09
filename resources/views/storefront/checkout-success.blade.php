@@ -17,7 +17,12 @@
                 Tổng thanh toán: <strong style="color:#d92d20">{{ number_format((int) $confirmation['total'], 0, ',', '.') }}₫</strong>
             </p>
             @if (!empty($confirmation['payment_method']))
-                <p style="margin:0 0 16px;font-size:13px;color:#64748b">Phương thức: {{ $confirmation['payment_method'] }}</p>
+                <p style="margin:0 0 16px;font-size:13px;color:#64748b">
+                    Phương thức: {{ $confirmation['payment_method'] }}
+                    @if (!empty($confirmation['payment_status_label']))
+                        <span style="display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;background:#dcfce7;color:#15803d;font-size:11px;font-weight:700">{{ $confirmation['payment_status_label'] }}</span>
+                    @endif
+                </p>
             @endif
             <div style="display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:22px">
                 @auth

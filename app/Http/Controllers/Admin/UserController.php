@@ -4,19 +4,23 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\ChucVu;
+use App\Models\DiaChi;
 use App\Models\Order;
 use App\Models\ReturnRequest;
 use App\Models\TaiKhoan;
+use App\Services\AddressBookService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 class UserController extends Controller
@@ -102,17 +106,17 @@ class UserController extends Controller
 
         $reviews = Schema::hasTable('danh_gias')
             ? DB::table('danh_gias as reviews')
-            ->leftJoin('san_phams as products', 'products.id', '=', 'reviews.san_pham_id')
-            ->where('reviews.tai_khoan_id', $user->getKey())
-            ->orderByDesc('reviews.ngay_dang')
-            ->orderByDesc('reviews.id')
-            ->get([
-                'reviews.so_sao',
-                'reviews.noi_dung',
-                'reviews.ngay_dang',
-                'reviews.trang_thai',
-                'products.ten_san_pham',
-            ])
+                ->leftJoin('san_phams as products', 'products.id', '=', 'reviews.san_pham_id')
+                ->where('reviews.tai_khoan_id', $user->getKey())
+                ->orderByDesc('reviews.ngay_dang')
+                ->orderByDesc('reviews.id')
+                ->get([
+                    'reviews.so_sao',
+                    'reviews.noi_dung',
+                    'reviews.ngay_dang',
+                    'reviews.trang_thai',
+                    'products.ten_san_pham',
+                ])
             : collect();
 
         return view('admin.users.show', [
@@ -238,18 +242,18 @@ class UserController extends Controller
                 && Schema::hasColumn('yeu_cau_doi_tras', 'tai_khoan_id')
                 && Schema::hasColumn('yeu_cau_doi_tras', 'trang_thai')
                 && DB::table('yeu_cau_doi_tras')
-                ->where('tai_khoan_id', $user->getKey())
-                ->whereIn('trang_thai', [
-                    ReturnRequest::STATUS_PENDING,
-                    ReturnRequest::STATUS_PROCESSING,
-                    ReturnRequest::STATUS_APPROVED,
-                    ReturnRequest::STATUS_AWAITING_RETURN,
-                    ReturnRequest::STATUS_RETURN_RECEIVED,
-                    ReturnRequest::STATUS_INSPECTED,
-                    ReturnRequest::STATUS_REFUNDED,
-                    ReturnRequest::STATUS_EXCHANGE_SHIPPED,
-                ])
-                ->exists()
+                    ->where('tai_khoan_id', $user->getKey())
+                    ->whereIn('trang_thai', [
+                        ReturnRequest::STATUS_PENDING,
+                        ReturnRequest::STATUS_PROCESSING,
+                        ReturnRequest::STATUS_APPROVED,
+                        ReturnRequest::STATUS_AWAITING_RETURN,
+                        ReturnRequest::STATUS_RETURN_RECEIVED,
+                        ReturnRequest::STATUS_INSPECTED,
+                        ReturnRequest::STATUS_REFUNDED,
+                        ReturnRequest::STATUS_EXCHANGE_SHIPPED,
+                    ])
+                    ->exists()
             ) {
                 return 'Khách hàng có yêu cầu đổi/trả đang xử lý nên không thể xóa. Hãy xử lý yêu cầu hoặc khóa tài khoản.';
             }
@@ -311,6 +315,207 @@ class UserController extends Controller
         return redirect()
             ->route('admin.users.index')
             ->with('success', $msg);
+    }
+
+    /**
+     * Cấp lại mật khẩu nhanh (Reset password)
+     */
+    public function resetPassword(Request $request, TaiKhoan $user): RedirectResponse
+    {
+        $newPassword = $request->filled('custom_password')
+            ? trim((string) $request->input('custom_password'))
+            : 'Aovu@'.Str::random(6);
+
+        if (strlen($newPassword) < 6) {
+            return redirect()
+                ->back()
+                ->with('error', 'Mật khẩu mới phải có tối thiểu 6 ký tự.');
+        }
+
+        $user->update([
+            'mat_khau' => Hash::make($newPassword),
+        ]);
+
+        return redirect()
+            ->back()
+            ->with('success', 'Đã cấp lại mật khẩu cho tài khoản '.$user->email.'!')
+            ->with('new_password_generated', $newPassword);
+    }
+
+    /**
+     * Cập nhật nhanh Ghi chú nội bộ & Nhãn CRM
+     */
+    public function updateAdminNote(Request $request, TaiKhoan $user): RedirectResponse
+    {
+        $user->update([
+            'ghi_chu_admin' => $request->input('ghi_chu_admin'),
+            'nhan_khach_hang' => $request->input('nhan_khach_hang'),
+        ]);
+
+        return redirect()
+            ->back()
+            ->with('success', 'Đã cập nhật ghi chú CRM và nhãn khách hàng.');
+    }
+
+    /**
+     * Thêm địa chỉ nhận hàng cho khách
+     */
+    public function storeAddress(Request $request, TaiKhoan $user): RedirectResponse
+    {
+        $validated = $request->validate([
+            'ten_nguoi_nhan' => 'required|string|max:100',
+            'sdt_nguoi_nhan' => 'required|string|max:15',
+            'tinh_thanh' => 'required|string|max:100',
+            'quan_huyen' => 'required|string|max:100',
+            'phuong_xa' => 'nullable|string|max:100',
+            'dia_chi_chi_tiet' => 'required|string|max:255',
+            'mac_dinh' => 'nullable|boolean',
+        ], [
+            'ten_nguoi_nhan.required' => 'Vui lòng nhập tên người nhận.',
+            'sdt_nguoi_nhan.required' => 'Vui lòng nhập số điện thoại nhận hàng.',
+            'tinh_thanh.required' => 'Vui lòng chọn/nhập Tỉnh/Thành phố.',
+            'quan_huyen.required' => 'Vui lòng chọn/nhập Quận/Huyện.',
+            'dia_chi_chi_tiet.required' => 'Vui lòng nhập số nhà, tên đường.',
+        ]);
+
+        $validated['is_default'] = $request->boolean('mac_dinh');
+        app(AddressBookService::class)->createAddress((int) $user->id, $validated);
+
+        return redirect()
+            ->back()
+            ->with('success', 'Đã thêm địa chỉ giao hàng mới cho khách.');
+    }
+
+    /**
+     * Xóa địa chỉ nhận hàng
+     */
+    public function destroyAddress(TaiKhoan $user, DiaChi $address): RedirectResponse
+    {
+        app(AddressBookService::class)->deleteAddress((int) $user->id, $address);
+
+        return redirect()
+            ->back()
+            ->with('success', 'Đã xóa địa chỉ giao hàng.');
+    }
+
+    /**
+     * Đặt làm địa chỉ mặc định
+     */
+    public function setDefaultAddress(TaiKhoan $user, DiaChi $address): RedirectResponse
+    {
+        app(AddressBookService::class)->setDefault((int) $user->id, $address);
+
+        return redirect()
+            ->back()
+            ->with('success', 'Đã đặt địa chỉ làm mặc định.');
+    }
+
+    /**
+     * Thao tác hàng loạt (Bulk Actions: Khóa / Mở khóa)
+     */
+    public function bulkAction(Request $request): RedirectResponse
+    {
+        $action = $request->input('action');
+        $userIds = $request->input('user_ids', []);
+
+        if (empty($userIds) || ! is_array($userIds)) {
+            return redirect()
+                ->back()
+                ->with('error', 'Vui lòng chọn ít nhất một người dùng để thực hiện thao tác.');
+        }
+
+        $userIds = array_values(array_filter($userIds, fn ($id) => (int) $id !== 1));
+
+        if ($action === 'lock') {
+            TaiKhoan::whereIn('id', $userIds)->update(['trang_thai' => false]);
+            $msg = 'Đã khóa '.count($userIds).' tài khoản được chọn.';
+        } elseif ($action === 'unlock') {
+            TaiKhoan::whereIn('id', $userIds)->update(['trang_thai' => true]);
+            $msg = 'Đã mở khóa '.count($userIds).' tài khoản được chọn.';
+        } else {
+            return redirect()->back()->with('error', 'Thao tác không hợp lệ.');
+        }
+
+        return redirect()->back()->with('success', $msg);
+    }
+
+    /**
+     * Xuất danh sách người dùng ra CSV/Excel (UTF-8 BOM)
+     */
+    public function export(Request $request): StreamedResponse
+    {
+        $query = TaiKhoan::query()->with('chucVu');
+
+        if ($request->filled('q')) {
+            $term = trim((string) $request->query('q'));
+            $query->where(function ($q) use ($term) {
+                $q->where('ho_ten', 'like', "%{$term}%")
+                    ->orWhere('email', 'like', "%{$term}%")
+                    ->orWhere('so_dien_thoai', 'like', "%{$term}%");
+            });
+        }
+
+        if ($request->query('status') === 'active') {
+            $query->where('trang_thai', true);
+        } elseif ($request->query('status') === 'locked') {
+            $query->where('trang_thai', false);
+        }
+
+        if ($request->filled('chuc_vu_id')) {
+            $query->where('chuc_vu_id', $request->query('chuc_vu_id'));
+        }
+
+        $users = $query->orderBy('id', 'asc')->get();
+
+        $fileName = 'Danh_sach_nguoi_dung_'.date('Ymd_His').'.csv';
+
+        $headers = [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => "attachment; filename=\"{$fileName}\"",
+            'Pragma' => 'no-cache',
+            'Cache-Control' => 'must-revalidate, post-check=0, pre-check=0',
+            'Expires' => '0',
+        ];
+
+        return response()->stream(function () use ($users) {
+            $handle = fopen('php://output', 'w');
+
+            fprintf($handle, chr(0xEF).chr(0xBB).chr(0xBF));
+
+            fputcsv($handle, [
+                'ID',
+                'Họ và tên',
+                'Email',
+                'Số điện thoại',
+                'Giới tính',
+                'Ngày sinh',
+                'Chức vụ',
+                'Trạng thái',
+                'Ngày đăng ký',
+            ]);
+
+            foreach ($users as $u) {
+                $gender = match ($u->gioi_tinh) {
+                    1 => 'Nam',
+                    0 => 'Nữ',
+                    default => 'Khác',
+                };
+
+                fputcsv($handle, [
+                    $u->id,
+                    $u->ho_ten,
+                    $u->email,
+                    $u->so_dien_thoai ?? '',
+                    $gender,
+                    $u->ngay_sinh ? $u->ngay_sinh->format('d/m/Y') : '',
+                    $u->chucVu?->ten_chuc_vu ?? 'Khách hàng',
+                    $u->trang_thai ? 'Hoạt động' : 'Đã khóa',
+                    $u->ngay_tao ? $u->ngay_tao->format('d/m/Y H:i') : '',
+                ]);
+            }
+
+            fclose($handle);
+        }, 200, $headers);
     }
 
     /**

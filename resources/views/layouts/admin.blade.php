@@ -176,6 +176,10 @@
             padding: .2rem .4rem;
         }
 
+        .pagination {
+            margin-bottom: 0;
+        }
+
         .content-footer {
             color: #98a2b3;
             font-size: .78rem;

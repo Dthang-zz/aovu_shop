@@ -2,11 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\ChucVu;
 use App\Models\Order;
-use Illuminate\Database\Schema\Blueprint;
+use App\Models\TaiKhoan;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class OrderManagementTest extends TestCase
@@ -17,58 +17,17 @@ class OrderManagementTest extends TestCase
     {
         parent::setUp();
 
-        Schema::create('tai_khoans', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ho_ten')->nullable();
-        });
-        Schema::create('phuong_thuc_thanh_toans', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ten_phuong_thuc')->nullable();
-        });
-        Schema::create('don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ma_don_hang');
-            $table->unsignedInteger('tai_khoan_id')->nullable();
-            $table->string('ten_nguoi_nhan')->nullable();
-            $table->string('email_nguoi_nhan')->nullable();
-            $table->string('sdt_nguoi_nhan')->nullable();
-            $table->string('dia_chi_nguoi_nhan')->nullable();
-            $table->dateTime('ngay_dat')->nullable();
-            $table->decimal('tien_hang', 12, 0)->nullable();
-            $table->decimal('phi_van_chuyen', 12, 0)->nullable();
-            $table->decimal('tien_giam', 12, 0)->nullable();
-            $table->decimal('tien_giam_khuyen_mai', 12, 0)->nullable();
-            $table->decimal('tien_giam_voucher', 12, 0)->nullable();
-            $table->decimal('tong_tien', 12, 0)->nullable();
-            $table->text('ghi_chu')->nullable();
-            $table->unsignedInteger('phuong_thuc_thanh_toan_id')->nullable();
-            $table->unsignedTinyInteger('trang_thai_thanh_toan')->nullable();
-            $table->unsignedTinyInteger('trang_thai')->nullable();
-            $table->dateTime('ngay_hoan_thanh')->nullable();
-        });
-        Schema::create('chi_tiet_don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->unsignedInteger('don_hang_id')->nullable();
-            $table->unsignedInteger('san_pham_id')->nullable();
-            $table->unsignedBigInteger('product_variant_id')->nullable();
-            $table->string('ten_san_pham')->nullable();
-            $table->decimal('don_gia', 12, 0)->nullable();
-            $table->unsignedInteger('so_luong')->nullable();
-            $table->decimal('thanh_tien', 12, 0)->nullable();
-            $table->decimal('gia_goc', 12, 0)->nullable();
-            $table->decimal('tien_giam_khuyen_mai', 12, 0)->nullable();
-            $table->unsignedInteger('khuyen_mai_id')->nullable();
-            $table->string('ten_khuyen_mai')->nullable();
-            $table->decimal('phan_tram_giam', 5, 2)->nullable();
-        });
-        Schema::create('lich_su_trang_thai_don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->unsignedInteger('don_hang_id')->nullable();
-            $table->unsignedTinyInteger('trang_thai')->nullable();
-            $table->string('ghi_chu')->nullable();
-            $table->unsignedInteger('nguoi_cap_nhat_id')->nullable();
-            $table->dateTime('ngay_cap_nhat')->nullable();
-        });
+        $adminRole = ChucVu::firstOrCreate(['ten_chuc_vu' => 'Admin']);
+        $admin = TaiKhoan::create([
+            'ho_ten' => 'Quản trị viên',
+            'email' => 'admin-order@example.test',
+            'mat_khau' => 'Password123!',
+            'chuc_vu_id' => $adminRole->id,
+            'trang_thai' => true,
+            'ngay_tao' => now(),
+        ]);
+
+        $this->actingAs($admin);
     }
 
     public function test_order_list_shows_orders_and_filters_by_search_status_and_payment(): void
@@ -100,14 +59,15 @@ class OrderManagementTest extends TestCase
 
     public function test_order_detail_shows_items_payment_and_status_history(): void
     {
+        $paymentMethodId = DB::table('phuong_thuc_thanh_toans')->insertGetId([
+            'ma_phuong_thuc' => 'COD_TEST',
+            'ten_phuong_thuc' => 'Thanh toán khi nhận hàng',
+            'trang_thai' => true,
+        ]);
         $orderId = $this->createOrder([
             'ma_don_hang' => 'ORD-DETAIL',
-            'phuong_thuc_thanh_toan_id' => 1,
+            'phuong_thuc_thanh_toan_id' => $paymentMethodId,
             'trang_thai_thanh_toan' => Order::PAYMENT_PAID,
-        ]);
-        DB::table('phuong_thuc_thanh_toans')->insert([
-            'id' => 1,
-            'ten_phuong_thuc' => 'Thanh toán khi nhận hàng',
         ]);
         DB::table('chi_tiet_don_hangs')->insert([
             'don_hang_id' => $orderId,
@@ -292,7 +252,7 @@ class OrderManagementTest extends TestCase
         $orderId = $this->createOrder(['trang_thai' => Order::STATUS_PROCESSING]);
         DB::table('chi_tiet_don_hangs')->insert([
             ['don_hang_id' => $orderId, 'san_pham_id' => 10, 'product_variant_id' => null, 'ten_san_pham' => 'Áo Linen', 'don_gia' => 250000, 'so_luong' => 2, 'thanh_tien' => 500000],
-            ['don_hang_id' => $orderId, 'product_variant_id' => null, 'ten_san_pham' => 'Tất', 'don_gia' => 30000, 'so_luong' => 1, 'thanh_tien' => 30000],
+            ['don_hang_id' => $orderId, 'san_pham_id' => null, 'product_variant_id' => null, 'ten_san_pham' => 'Tất', 'don_gia' => 30000, 'so_luong' => 1, 'thanh_tien' => 30000],
         ]);
 
         $this->put(route('admin.orders.update', $orderId), [

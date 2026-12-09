@@ -1,6 +1,13 @@
-@extends('layouts.storefront')
+@extends('layouts.client')
 
 @section('title', 'Sổ địa chỉ giao hàng')
+@section('eyebrow', 'AOVU / TÀI KHOẢN')
+@section('page_heading', 'Sổ địa chỉ giao hàng')
+@section('page_subtitle', 'Quản lý địa chỉ nhận hàng và chọn địa chỉ mặc định để thanh toán nhanh hơn.')
+
+@push('styles')
+    @include('partials.storefront-bootstrap')
+@endpush
 
 @section('content')
     <div style="max-width:1040px;margin:0 auto;">
@@ -235,7 +242,7 @@
     </div>
 @endsection
 
-@section('scripts')
+@push('scripts')
     @if ($ghnConfigured)
         <script>
             document.addEventListener('DOMContentLoaded', function() {
@@ -313,4 +320,4 @@
             });
         </script>
     @endif
-@endsection
+@endpush

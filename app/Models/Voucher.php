@@ -10,9 +10,11 @@ use Illuminate\Support\Facades\Schema;
 class Voucher extends Model
 {
     public const TYPE_PERCENT = 1;
+
     public const TYPE_FIXED = 2;
 
     public const STATUS_INACTIVE = 0;
+
     public const STATUS_ACTIVE = 1;
 
     protected $table = 'vouchers';
@@ -138,7 +140,7 @@ class Voucher extends Model
                 0,
                 ',',
                 '.'
-            ) . '%';
+            ).'%';
         }
 
         return number_format(
@@ -146,7 +148,17 @@ class Voucher extends Model
             0,
             ',',
             '.'
-        ) . ' VNĐ';
+        ).' VNĐ';
+    }
+
+    public function getGiaTriFormatAttribute(): string
+    {
+        return $this->formattedDiscount();
+    }
+
+    public function isValid(): bool
+    {
+        return $this->isRunning();
     }
 
     public function isExpired(): bool

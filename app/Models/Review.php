@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Review extends Model
 {
@@ -35,7 +36,18 @@ class Review extends Model
             'chi_tiet_don_hang_id' => 'integer',
             'so_sao' => 'integer',
             'hinh_anh' => 'array',
+            'trang_thai' => 'integer',
             'ngay_dang' => 'datetime',
         ];
+    }
+
+    public function product(): BelongsTo
+    {
+        return $this->belongsTo(Product::class, 'san_pham_id');
+    }
+
+    public function account(): BelongsTo
+    {
+        return $this->belongsTo(TaiKhoan::class, 'tai_khoan_id');
     }
 }

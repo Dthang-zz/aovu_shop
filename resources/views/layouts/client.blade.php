@@ -14,6 +14,7 @@
     <link
         href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=Playfair+Display:wght@400;500&display=swap"
         rel="stylesheet">
+    @stack('styles')
     <style>
         :root {
             --blue: #1150ef;
@@ -640,7 +641,6 @@
             }
         }
     </style>
-    @stack('styles')
 </head>
 
 <body>
