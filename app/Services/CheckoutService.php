@@ -2,13 +2,17 @@
 
 namespace App\Services;
 
+use App\Mail\OrderConfirmedMail;
 use App\Models\ChucVu;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\TaiKhoan;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -71,7 +75,9 @@ class CheckoutService
             ->where('trang_thai', true)
             ->whereIn('id', array_unique($productIds))
             ->orderBy('id');
-        if ($lockRows) $productQuery->lockForUpdate();
+        if ($lockRows) {
+            $productQuery->lockForUpdate();
+        }
         $products = $productQuery->get()->keyBy('id');
         if ($products->count() !== count(array_unique($productIds))) {
             throw ValidationException::withMessages(['cart' => 'Một sản phẩm trong giỏ hàng không còn kinh doanh.']);
@@ -84,7 +90,9 @@ class CheckoutService
                 ->whereIn('id', $variantIds)
                 ->where('status', 'active')
                 ->orderBy('id');
-            if ($lockRows) $variantQuery->lockForUpdate();
+            if ($lockRows) {
+                $variantQuery->lockForUpdate();
+            }
             $variants = $variantQuery->get()->keyBy('id');
             if ($variants->count() !== $variantIds->count()) {
                 throw ValidationException::withMessages(['cart' => 'Một phân loại sản phẩm không còn khả dụng. Vui lòng chọn lại.']);
@@ -127,9 +135,15 @@ class CheckoutService
             $promotionDiscount += $lineDiscount;
             $attributes = $variant?->attribute_values ?? [];
             if ($variant && $attributes === []) {
-                if ($variant->color) $attributes['Màu sắc'] = $variant->color;
-                if ($variant->size) $attributes['Kích thước'] = $variant->size;
-                if ($attributes === []) $attributes['Phân loại'] = $variant->sku;
+                if ($variant->color) {
+                    $attributes['Màu sắc'] = $variant->color;
+                }
+                if ($variant->size) {
+                    $attributes['Kích thước'] = $variant->size;
+                }
+                if ($attributes === []) {
+                    $attributes['Phân loại'] = $variant->sku;
+                }
             }
             $variantLabel = collect($attributes)->map(fn ($value, $name) => $name.': '.$value)->implode(' / ');
 
@@ -239,8 +253,7 @@ class CheckoutService
 
             if ($paymentMethod === null) {
                 throw ValidationException::withMessages([
-                    'phuong_thuc_thanh_toan_id' =>
-                    'Phương thức thanh toán không khả dụng.',
+                    'phuong_thuc_thanh_toan_id' => 'Phương thức thanh toán không khả dụng.',
                 ]);
             }
 
@@ -272,8 +285,8 @@ class CheckoutService
             );
 
             $orderCode = 'AO'
-                . now()->format('ymd')
-                . Str::upper(Str::random(8));
+                .now()->format('ymd')
+                .Str::upper(Str::random(8));
 
             $orderData = [
                 'ma_don_hang' => $orderCode,
@@ -365,7 +378,7 @@ class CheckoutService
                 }
 
                 $productLineName = $line['product']->ten_san_pham
-                    . ($line['variant_label'] !== '' ? ' ('.$line['variant_label'].')' : '');
+                    .($line['variant_label'] !== '' ? ' ('.$line['variant_label'].')' : '');
                 $itemData = [
                     'don_hang_id' => $orderId,
                     'san_pham_id' => $productId,
@@ -453,6 +466,11 @@ class CheckoutService
         // Chỉ xóa các sản phẩm đã đặt hàng khỏi Session sau khi transaction DB đã commit thành công.
         $this->cartService()->removeSessionItems($purchasedKeys);
 
+        // COD/Chuyển khoản: gửi mail ngay. VNPay chỉ gửi khi thanh toán thành công (callback).
+        if (Str::upper((string) ($confirmation['payment_method_code'] ?? '')) !== 'VNPAY') {
+            $this->sendOrderConfirmationMail((string) $confirmation['order_code'], Auth::check());
+        }
+
         return $confirmation;
     }
 
@@ -478,6 +496,63 @@ class CheckoutService
      * @return array<string, mixed>
      */
     public function handleVnPayCallback(array $query, VnPayService $vnPayService): array
+    {
+        $result = $this->processVnPayCallback($query, $vnPayService);
+
+        // Chỉ lần callback thực sự chuyển đơn sang "đã thanh toán" mới trả về 'paid';
+        // các lần Return/IPN gọi lại sau đó trả 'already_paid' nên không gửi trùng.
+        if (($result['status'] ?? null) === 'paid' && isset($result['order']->ma_don_hang)) {
+            $this->sendOrderConfirmationMail((string) $result['order']->ma_don_hang, true);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Gửi email xác nhận đơn hàng. Mọi lỗi gửi mail chỉ được ghi log, không ảnh hưởng đơn hàng.
+     */
+    public function sendOrderConfirmationMail(string $orderCode, bool $linkToOrder = false): void
+    {
+        try {
+            $order = DB::table('don_hangs')->where('ma_don_hang', $orderCode)->first();
+            if ($order === null) {
+                return;
+            }
+
+            // Chống gửi trùng khi Return URL và IPN cùng gọi về (hoặc gọi lại).
+            if (! Cache::add('order_confirmation_mail:'.$order->id, 1, now()->addDay())) {
+                return;
+            }
+
+            $recipient = trim((string) ($order->email_nguoi_nhan ?? ''));
+            if ($recipient === '') {
+                $recipient = trim((string) (Auth::user()?->email ?? ''));
+            }
+            if ($recipient === '' && $order->tai_khoan_id) {
+                $recipient = trim((string) DB::table('tai_khoans')->where('id', $order->tai_khoan_id)->value('email'));
+            }
+            if ($recipient === '') {
+                return;
+            }
+
+            $items = DB::table('chi_tiet_don_hangs')->where('don_hang_id', $order->id)->orderBy('id')->get();
+            $paymentMethodName = $order->phuong_thuc_thanh_toan_id
+                ? DB::table('phuong_thuc_thanh_toans')->where('id', $order->phuong_thuc_thanh_toan_id)->value('ten_phuong_thuc')
+                : null;
+            $orderUrl = $linkToOrder && $order->tai_khoan_id
+                ? route('account.orders.show', ['order' => $order->id])
+                : null;
+
+            Mail::to($recipient)->send(new OrderConfirmedMail($order, $items, $paymentMethodName, $orderUrl));
+        } catch (\Throwable $e) {
+            Log::warning('Không gửi được email xác nhận đơn hàng.', [
+                'order_code' => $orderCode,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    private function processVnPayCallback(array $query, VnPayService $vnPayService): array
     {
         $verified = $vnPayService->verifyCallback($query);
 
@@ -737,8 +812,8 @@ class CheckoutService
 
         $customerRoleId = Schema::hasTable('chuc_vus')
             ? ChucVu::query()
-            ->where('ten_chuc_vu', 'Khách hàng')
-            ->value('id')
+                ->where('ten_chuc_vu', 'Khách hàng')
+                ->value('id')
             : null;
 
         return (int) TaiKhoan::query()->create([
@@ -809,8 +884,7 @@ class CheckoutService
             )
         ) {
             throw ValidationException::withMessages([
-                'voucher_code' =>
-                'Voucher không hoạt động, đã hết hạn hoặc đã hết lượt sử dụng.',
+                'voucher_code' => 'Voucher không hoạt động, đã hết hạn hoặc đã hết lượt sử dụng.',
             ]);
         }
 
@@ -819,8 +893,7 @@ class CheckoutService
             $subtotal < (int) $voucher->don_toi_thieu
         ) {
             throw ValidationException::withMessages([
-                'voucher_code' =>
-                'Giá trị đơn hàng chưa đạt mức tối thiểu để sử dụng voucher.',
+                'voucher_code' => 'Giá trị đơn hàng chưa đạt mức tối thiểu để sử dụng voucher.',
             ]);
         }
 
