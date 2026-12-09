@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\Banner;
+use App\Models\ChucVu;
+use App\Models\TaiKhoan;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -11,6 +13,21 @@ use Tests\TestCase;
 class BannerManagementTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $adminRole = ChucVu::firstOrCreate(['ten_chuc_vu' => 'Admin']);
+        $this->actingAs(TaiKhoan::create([
+            'ho_ten' => 'Quản trị viên',
+            'email' => 'admin-banner@example.test',
+            'mat_khau' => 'Password123!',
+            'chuc_vu_id' => $adminRole->id,
+            'trang_thai' => true,
+            'ngay_tao' => now(),
+        ]));
+    }
 
     public function test_admin_can_create_a_banner_with_an_image_and_optional_link(): void
     {
@@ -67,6 +84,8 @@ class BannerManagementTest extends TestCase
 
     public function test_storefront_shows_only_active_banners_in_display_order(): void
     {
+        auth()->logout();
+
         $hidden = Banner::query()->create([
             'title' => 'Banner đang ẩn',
             'image_path' => 'banners/hidden.jpg',

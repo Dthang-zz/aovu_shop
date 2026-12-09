@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Models\ChucVu;
 use App\Models\NewsArticle;
 use App\Models\NewsCategory;
+use App\Models\TaiKhoan;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -12,6 +14,21 @@ use Tests\TestCase;
 class NewsManagementTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $adminRole = ChucVu::firstOrCreate(['ten_chuc_vu' => 'Admin']);
+        $this->actingAs(TaiKhoan::create([
+            'ho_ten' => 'Quản trị viên',
+            'email' => 'admin-news@example.test',
+            'mat_khau' => 'Password123!',
+            'chuc_vu_id' => $adminRole->id,
+            'trang_thai' => true,
+            'ngay_tao' => now(),
+        ]));
+    }
 
     public function test_admin_can_filter_articles_by_search_category_and_status(): void
     {
@@ -135,6 +152,8 @@ class NewsManagementTest extends TestCase
 
     public function test_public_news_shows_published_articles_and_categories_only(): void
     {
+        auth()->logout();
+
         $category = NewsCategory::create([
             'name' => 'Tin cửa hàng',
             'slug' => 'tin-cua-hang',

@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ReturnRequest;
 use App\Services\CustomerOrderService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class AccountOrderController extends Controller
@@ -112,6 +114,51 @@ class AccountOrderController extends Controller
         return redirect()
             ->route('account.orders.show', $order)
             ->with('success', 'Cảm ơn bạn đã xác nhận nhận hàng! Bạn có thể đánh giá sản phẩm ngay bên dưới.');
+    }
+
+    public function storeReturnRequest(
+        Request $request,
+        int $order,
+        CustomerOrderService $orderService
+    ): RedirectResponse {
+        try {
+            $validated = $request->validate([
+                'chi_tiet_don_hang_id' => ['required', 'integer', 'min:1'],
+                'loai_yeu_cau' => ['required', 'integer', Rule::in([ReturnRequest::TYPE_EXCHANGE, ReturnRequest::TYPE_RETURN])],
+                'so_luong' => ['required', 'integer', 'min:1'],
+                'ly_do_loai' => ['required', 'string', Rule::in(array_keys(CustomerOrderService::RETURN_REASONS))],
+                'mo_ta' => ['required', 'string', 'max:2000'],
+                'images' => ['nullable', 'array', 'max:3'],
+                'images.*' => ['file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            ], [
+                'chi_tiet_don_hang_id.required' => 'Vui lòng chọn sản phẩm cần đổi/trả.',
+                'loai_yeu_cau.required' => 'Vui lòng chọn loại yêu cầu.',
+                'loai_yeu_cau.in' => 'Loại yêu cầu không hợp lệ.',
+                'so_luong.required' => 'Vui lòng nhập số lượng.',
+                'so_luong.min' => 'Số lượng phải ít nhất là 1.',
+                'ly_do_loai.required' => 'Vui lòng chọn lý do đổi/trả.',
+                'ly_do_loai.in' => 'Lý do đổi/trả không hợp lệ.',
+                'mo_ta.required' => 'Vui lòng mô tả chi tiết vấn đề của sản phẩm.',
+                'mo_ta.max' => 'Mô tả không vượt quá 2000 ký tự.',
+                'images.max' => 'Chỉ được tải lên tối đa 3 ảnh minh chứng.',
+                'images.*.image' => 'Tệp tải lên phải là hình ảnh.',
+                'images.*.mimes' => 'Ảnh minh chứng chỉ hỗ trợ định dạng jpg, jpeg, png, webp.',
+                'images.*.max' => 'Mỗi ảnh minh chứng không vượt quá 2MB.',
+                'images.*.uploaded' => 'Không thể tải ảnh lên (tối đa 2MB mỗi ảnh).',
+            ]);
+
+            $orderService->submitReturnRequest($order, (int) Auth::id(), $validated);
+        } catch (ValidationException $exception) {
+            return redirect()
+                ->route('account.orders.show', $order)
+                ->withInput($request->except('images'))
+                ->with('error', (string) (collect($exception->errors())->flatten()->first() ?: 'Không thể gửi yêu cầu đổi/trả.'))
+                ->withErrors($exception->errors());
+        }
+
+        return redirect()
+            ->route('account.orders.show', $order)
+            ->with('success', 'Đã gửi yêu cầu đổi/trả hàng. Chúng tôi sẽ phản hồi sớm nhất có thể.');
     }
 
     public function storeReview(

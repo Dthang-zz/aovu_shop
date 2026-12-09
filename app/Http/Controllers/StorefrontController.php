@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Banner;
+use App\Models\Category;
 use App\Models\DiaChi;
 use App\Models\Order;
 use App\Models\Product;
@@ -31,18 +32,48 @@ class StorefrontController extends Controller
     /**
      * Trang danh sách sản phẩm.
      */
-    public function index(PromotionPricingService $pricing): View
+    public function index(Request $request, PromotionPricingService $pricing): View
     {
-        $products = Product::query()
-            ->where('trang_thai', true)
-            ->orderByDesc('noi_bat')
-            ->orderByDesc('id')
-            ->get();
+        $search = trim((string) $request->query('q', ''));
+        $categoryId = $request->integer('category');
+        $sort = (string) $request->query('sort', 'featured');
+
+        $productsQuery = Product::query()->where('trang_thai', true);
+
+        if ($search !== '') {
+            $productsQuery->where(function ($query) use ($search): void {
+                $query->where('ten_san_pham', 'like', "%{$search}%")
+                    ->orWhere('ma_san_pham', 'like', "%{$search}%");
+            });
+        }
+
+        if ($categoryId > 0 && Schema::hasColumn('san_phams', 'danh_muc_id')) {
+            $productsQuery->where('danh_muc_id', $categoryId);
+        }
+
+        match ($sort) {
+            'newest' => $productsQuery->orderByDesc('id'),
+            'price_asc' => $productsQuery->orderBy('gia_san_pham')->orderByDesc('id'),
+            'price_desc' => $productsQuery->orderByDesc('gia_san_pham')->orderByDesc('id'),
+            default => $productsQuery->orderByDesc('noi_bat')->orderByDesc('id'),
+        };
+
+        $products = $productsQuery->get();
+
+        $categories = Schema::hasTable('danh_mucs')
+            ? Category::query()->where('trang_thai', true)->orderBy('ten_danh_muc')->get()
+            : collect();
 
         return view('storefront.products.index', [
             'banners' => Banner::query()->active()->ordered()->get(),
             'products' => $products,
             'quotes' => $pricing->quotes($products),
+            'categories' => $categories,
+            'filters' => [
+                'q' => $search,
+                'category' => $categoryId > 0 ? $categoryId : null,
+                'sort' => $sort,
+            ],
         ]);
     }
 

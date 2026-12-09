@@ -2,11 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Models\ChucVu;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ReturnRequest;
 use App\Models\ReturnRequestWorkflow;
 use App\Models\SupportConversation;
+use App\Models\TaiKhoan;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -21,34 +23,40 @@ class ReturnRequestManagementTest extends TestCase
     {
         parent::setUp();
 
-        Schema::create('don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ma_don_hang')->nullable();
-            $table->string('ten_nguoi_nhan')->nullable();
-            $table->decimal('tong_tien', 12, 0)->nullable();
-            $table->unsignedInteger('tai_khoan_id')->nullable();
-            $table->dateTime('ngay_dat')->nullable();
-            $table->unsignedTinyInteger('trang_thai')->nullable();
-            $table->dateTime('ngay_hoan_thanh')->nullable();
-            $table->decimal('tien_giam_voucher', 12, 0)->default(0);
-        });
-        Schema::create('chi_tiet_don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->unsignedInteger('don_hang_id')->nullable();
-            $table->unsignedInteger('san_pham_id')->nullable();
-            $table->unsignedInteger('bien_the_id')->nullable();
-            $table->unsignedBigInteger('product_variant_id')->nullable();
-            $table->string('ten_san_pham')->nullable();
-            $table->decimal('don_gia', 12, 0)->nullable();
-            $table->decimal('thanh_tien', 12, 0)->nullable();
-            $table->unsignedInteger('so_luong')->nullable();
-        });
-        Schema::create('tai_khoans', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ho_ten')->nullable();
-            $table->string('email')->nullable();
-            $table->string('so_dien_thoai')->nullable();
-        });
+        if (! Schema::hasTable('don_hangs')) {
+            Schema::create('don_hangs', function (Blueprint $table) {
+                $table->increments('id');
+                $table->string('ma_don_hang')->nullable();
+                $table->string('ten_nguoi_nhan')->nullable();
+                $table->decimal('tong_tien', 12, 0)->nullable();
+                $table->unsignedInteger('tai_khoan_id')->nullable();
+                $table->dateTime('ngay_dat')->nullable();
+                $table->unsignedTinyInteger('trang_thai')->nullable();
+                $table->dateTime('ngay_hoan_thanh')->nullable();
+                $table->decimal('tien_giam_voucher', 12, 0)->default(0);
+            });
+        }
+        if (! Schema::hasTable('chi_tiet_don_hangs')) {
+            Schema::create('chi_tiet_don_hangs', function (Blueprint $table) {
+                $table->increments('id');
+                $table->unsignedInteger('don_hang_id')->nullable();
+                $table->unsignedInteger('san_pham_id')->nullable();
+                $table->unsignedInteger('bien_the_id')->nullable();
+                $table->unsignedBigInteger('product_variant_id')->nullable();
+                $table->string('ten_san_pham')->nullable();
+                $table->decimal('don_gia', 12, 0)->nullable();
+                $table->decimal('thanh_tien', 12, 0)->nullable();
+                $table->unsignedInteger('so_luong')->nullable();
+            });
+        }
+        if (! Schema::hasTable('tai_khoans')) {
+            Schema::create('tai_khoans', function (Blueprint $table) {
+                $table->increments('id');
+                $table->string('ho_ten')->nullable();
+                $table->string('email')->nullable();
+                $table->string('so_dien_thoai')->nullable();
+            });
+        }
         if (! Schema::hasTable('mau_sacs')) {
             Schema::create('mau_sacs', function (Blueprint $table) {
                 $table->increments('id');
@@ -73,6 +81,16 @@ class ReturnRequestManagementTest extends TestCase
                 $table->unsignedTinyInteger('trang_thai')->nullable();
             });
         }
+
+        $adminRole = ChucVu::firstOrCreate(['ten_chuc_vu' => 'Admin']);
+        $this->actingAs(TaiKhoan::create([
+            'ho_ten' => 'Quản trị viên',
+            'email' => 'admin-returns@example.test',
+            'mat_khau' => 'Password123!',
+            'chuc_vu_id' => $adminRole->id,
+            'trang_thai' => true,
+            'ngay_tao' => now(),
+        ]));
     }
 
     public function test_return_request_list_shows_joined_details_and_filters(): void

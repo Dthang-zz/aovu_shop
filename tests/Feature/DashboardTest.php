@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\ChucVu;
+use App\Models\TaiKhoan;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -16,38 +18,60 @@ class DashboardTest extends TestCase
     {
         parent::setUp();
 
-        Schema::create('don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ma_don_hang');
-            $table->unsignedInteger('tai_khoan_id')->nullable();
-            $table->string('ten_nguoi_nhan')->nullable();
-            $table->dateTime('ngay_dat')->nullable();
-            $table->decimal('tong_tien', 12, 0)->nullable();
-            $table->unsignedTinyInteger('trang_thai_thanh_toan')->nullable();
-            $table->unsignedTinyInteger('trang_thai')->nullable();
-        });
-        Schema::create('chi_tiet_don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->unsignedInteger('don_hang_id')->nullable();
-            $table->unsignedInteger('bien_the_id')->nullable();
-            $table->unsignedInteger('san_pham_id')->nullable();
-            $table->decimal('don_gia', 12, 0)->nullable();
-            $table->decimal('thanh_tien', 12, 0)->nullable();
-            $table->unsignedInteger('so_luong')->nullable();
-        });
-        Schema::create('bien_thes', function (Blueprint $table) {
-            $table->increments('id');
-            $table->unsignedInteger('san_pham_id')->nullable();
-            $table->string('sku');
-            $table->decimal('gia_bien_the', 12, 0)->nullable();
-            $table->integer('so_luong_ton')->nullable();
-        });
-        Schema::create('tai_khoans', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ho_ten')->nullable();
-            $table->string('email')->nullable();
-            $table->dateTime('ngay_tao')->nullable();
-        });
+        if (! Schema::hasTable('don_hangs')) {
+            Schema::create('don_hangs', function (Blueprint $table) {
+                $table->increments('id');
+                $table->string('ma_don_hang');
+                $table->unsignedInteger('tai_khoan_id')->nullable();
+                $table->string('ten_nguoi_nhan')->nullable();
+                $table->dateTime('ngay_dat')->nullable();
+                $table->decimal('tong_tien', 12, 0)->nullable();
+                $table->unsignedTinyInteger('trang_thai_thanh_toan')->nullable();
+                $table->unsignedTinyInteger('trang_thai')->nullable();
+            });
+        }
+        if (! Schema::hasTable('chi_tiet_don_hangs')) {
+            Schema::create('chi_tiet_don_hangs', function (Blueprint $table) {
+                $table->increments('id');
+                $table->unsignedInteger('don_hang_id')->nullable();
+                $table->unsignedInteger('bien_the_id')->nullable();
+                $table->unsignedInteger('san_pham_id')->nullable();
+                $table->decimal('don_gia', 12, 0)->nullable();
+                $table->decimal('thanh_tien', 12, 0)->nullable();
+                $table->unsignedInteger('so_luong')->nullable();
+            });
+        }
+        if (! Schema::hasTable('bien_thes')) {
+            Schema::create('bien_thes', function (Blueprint $table) {
+                $table->increments('id');
+                $table->unsignedInteger('san_pham_id')->nullable();
+                $table->string('sku');
+                $table->decimal('gia_bien_the', 12, 0)->nullable();
+                $table->integer('so_luong_ton')->nullable();
+            });
+        }
+        if (! Schema::hasTable('tai_khoans')) {
+            Schema::create('tai_khoans', function (Blueprint $table) {
+                $table->increments('id');
+                $table->string('ho_ten')->nullable();
+                $table->string('email')->nullable();
+                $table->dateTime('ngay_tao')->nullable();
+            });
+        }
+
+        $adminRole = ChucVu::firstOrCreate(['ten_chuc_vu' => 'Admin']);
+        $admin = new TaiKhoan([
+            'ho_ten' => 'Quản trị viên',
+            'email' => 'admin-dashboard@example.test',
+            'mat_khau' => 'Password123!',
+            'chuc_vu_id' => $adminRole->id,
+            'trang_thai' => true,
+            'ngay_tao' => null,
+        ]);
+        $admin->id = 99999;
+        $admin->save();
+
+        $this->actingAs($admin);
     }
 
     public function test_dashboard_displays_live_metrics_orders_and_sales_without_stock_alerts(): void

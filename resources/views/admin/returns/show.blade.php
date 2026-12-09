@@ -70,15 +70,19 @@
                 <p class="text-muted">{{ $returnRequest->ly_do ?: 'Khách hàng chưa cung cấp lý do.' }}</p>
 
                 @if ($returnRequest->hinh_anh)
-                    @php
-                        $evidenceUrl = \Illuminate\Support\Str::startsWith($returnRequest->hinh_anh, ['http://', 'https://'])
-                            ? $returnRequest->hinh_anh
-                            : \Illuminate\Support\Facades\Storage::disk('public')->url($returnRequest->hinh_anh);
-                    @endphp
                     <h6 class="font-weight-bold">Ảnh minh chứng</h6>
-                    <a href="{{ $evidenceUrl }}" target="_blank" rel="noopener noreferrer">
-                        <img src="{{ $evidenceUrl }}" alt="Ảnh minh chứng yêu cầu" class="img-fluid rounded mb-3" style="max-height: 280px">
-                    </a>
+                    <div class="d-flex flex-wrap mb-3" style="gap: .75rem">
+                        @foreach (\App\Models\Review::parseImagePaths($returnRequest->hinh_anh) as $evidencePath)
+                            @php
+                                $evidenceUrl = \Illuminate\Support\Str::startsWith($evidencePath, ['http://', 'https://'])
+                                    ? $evidencePath
+                                    : \Illuminate\Support\Facades\Storage::disk('public')->url($evidencePath);
+                            @endphp
+                            <a href="{{ $evidenceUrl }}" target="_blank" rel="noopener noreferrer">
+                                <img src="{{ $evidenceUrl }}" alt="Ảnh minh chứng yêu cầu" class="img-thumbnail" style="width: 150px; height: 150px; object-fit: cover">
+                            </a>
+                        @endforeach
+                    </div>
                 @endif
 
                 @if ($returnRequest->phan_hoi)

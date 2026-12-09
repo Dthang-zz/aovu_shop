@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\ChucVu;
 use App\Models\Product;
+use App\Models\TaiKhoan;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -10,6 +12,21 @@ use Tests\TestCase;
 class PromotionManagementTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $adminRole = ChucVu::firstOrCreate(['ten_chuc_vu' => 'Admin']);
+        $this->actingAs(TaiKhoan::create([
+            'ho_ten' => 'Quản trị viên',
+            'email' => 'admin-promo@example.test',
+            'mat_khau' => 'Password123!',
+            'chuc_vu_id' => $adminRole->id,
+            'trang_thai' => true,
+            'ngay_tao' => now(),
+        ]));
+    }
 
     public function test_admin_can_create_percentage_campaign_for_selected_products(): void
     {

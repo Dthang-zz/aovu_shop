@@ -3,6 +3,9 @@
 namespace App\Services;
 
 use App\Models\Order;
+use App\Models\ReturnRequest;
+use App\Models\ReturnRequestHistory;
+use App\Models\ReturnRequestWorkflow;
 use App\Models\Review;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\UploadedFile;
@@ -178,10 +181,17 @@ class CustomerOrderService
         $statusInt = (int) ($order->trang_thai ?? Order::STATUS_PENDING);
         $paymentInt = (int) ($order->trang_thai_thanh_toan ?? Order::PAYMENT_UNPAID);
 
+        $returnRequests = $this->returnRequestsForOrder((int) $order->id, $accountId);
+        $canRequestReturn = $statusInt === Order::STATUS_COMPLETED
+            && ReturnRequest::isWithinReturnWindow($order)
+            && $returnRequests->every(fn (ReturnRequest $request): bool => $request->trang_thai === ReturnRequest::STATUS_REJECTED);
+
         return [
             'order' => $order,
             'items' => $items,
             'timeline' => $timeline,
+            'returnRequests' => $returnRequests,
+            'canRequestReturn' => $canRequestReturn,
             'pricing' => [
                 'gross_total' => $grossTotal,
                 'promotion_discount' => $promotionDiscount,
@@ -508,6 +518,126 @@ class CustomerOrderService
                 throw $exception;
             }
         });
+    }
+
+    public const RETURN_REASONS = [
+        'wrong_variant' => 'Sai mẫu/màu/size',
+        'defect' => 'Lỗi kỹ thuật',
+        'not_as_described' => 'Không đúng mô tả',
+        'other' => 'Khác',
+    ];
+
+    /**
+     * @param  array{chi_tiet_don_hang_id: int, loai_yeu_cau: int, so_luong: int, ly_do_loai: string, mo_ta: string, images?: array<int, UploadedFile>|null}  $payload
+     */
+    public function submitReturnRequest(int $orderId, int $accountId, array $payload): ReturnRequest
+    {
+        $storedImages = [];
+
+        try {
+            return DB::transaction(function () use ($orderId, $accountId, $payload, &$storedImages): ReturnRequest {
+                $order = DB::table('don_hangs')->where('id', $orderId)->lockForUpdate()->first();
+
+                abort_if($order === null, 404);
+                abort_unless($this->ownsOrder($order, $accountId), 403);
+
+                if ((int) $order->trang_thai !== Order::STATUS_COMPLETED) {
+                    throw ValidationException::withMessages([
+                        'order' => 'Chỉ có thể yêu cầu đổi/trả khi đơn hàng đã hoàn thành.',
+                    ]);
+                }
+
+                if (! ReturnRequest::isWithinReturnWindow($order)) {
+                    throw ValidationException::withMessages([
+                        'order' => 'Đơn hàng đã quá hạn đổi/trả '.ReturnRequest::RETURN_WINDOW_DAYS.' ngày.',
+                    ]);
+                }
+
+                $hasActiveRequest = DB::table('yeu_cau_doi_tras')
+                    ->where('don_hang_id', $order->id)
+                    ->where('trang_thai', '!=', ReturnRequest::STATUS_REJECTED)
+                    ->exists();
+                if ($hasActiveRequest) {
+                    throw ValidationException::withMessages([
+                        'order' => 'Đơn hàng này đã có yêu cầu đổi/trả đang được xử lý.',
+                    ]);
+                }
+
+                $orderItem = DB::table('chi_tiet_don_hangs')
+                    ->where('id', (int) $payload['chi_tiet_don_hang_id'])
+                    ->where('don_hang_id', $order->id)
+                    ->lockForUpdate()
+                    ->first(['id', 'so_luong']);
+                if ($orderItem === null) {
+                    throw ValidationException::withMessages([
+                        'chi_tiet_don_hang_id' => 'Sản phẩm không thuộc đơn hàng này.',
+                    ]);
+                }
+
+                if ((int) $payload['so_luong'] > (int) $orderItem->so_luong) {
+                    throw ValidationException::withMessages([
+                        'so_luong' => 'Số lượng vượt quá số sản phẩm đã mua ('.(int) $orderItem->so_luong.').',
+                    ]);
+                }
+
+                foreach (array_slice((array) ($payload['images'] ?? []), 0, 3) as $file) {
+                    if ($file instanceof UploadedFile && $file->isValid()) {
+                        $path = $file->store('returns', 'public');
+                        if (is_string($path)) {
+                            $storedImages[] = $path;
+                        }
+                    }
+                }
+
+                $reasonLabel = self::RETURN_REASONS[$payload['ly_do_loai']] ?? self::RETURN_REASONS['other'];
+
+                $returnRequest = ReturnRequest::query()->create([
+                    'don_hang_id' => $order->id,
+                    'chi_tiet_don_hang_id' => $orderItem->id,
+                    'tai_khoan_id' => $accountId,
+                    'loai_yeu_cau' => (int) $payload['loai_yeu_cau'],
+                    'so_luong' => (int) $payload['so_luong'],
+                    'ly_do' => $reasonLabel.': '.trim($payload['mo_ta']),
+                    'hinh_anh' => $storedImages === [] ? null : json_encode($storedImages, JSON_UNESCAPED_SLASHES),
+                    'ngay_tao' => now(),
+                    'trang_thai' => ReturnRequest::STATUS_PENDING,
+                ]);
+
+                ReturnRequestWorkflow::query()->create(['return_request_id' => $returnRequest->getKey()]);
+
+                ReturnRequestHistory::query()->create([
+                    'return_request_id' => $returnRequest->getKey(),
+                    'from_status' => null,
+                    'to_status' => ReturnRequest::STATUS_PENDING,
+                    'actor_name' => 'Khách hàng',
+                    'note' => 'Khách hàng gửi yêu cầu '.mb_strtolower($returnRequest->typeLabel()).' từ trang chi tiết đơn hàng.',
+                    'created_at' => now(),
+                ]);
+
+                return $returnRequest;
+            });
+        } catch (Throwable $exception) {
+            Storage::disk('public')->delete($storedImages);
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * @return Collection<int, ReturnRequest>
+     */
+    public function returnRequestsForOrder(int $orderId, int $accountId): Collection
+    {
+        if (! Schema::hasTable('yeu_cau_doi_tras')) {
+            return collect();
+        }
+
+        return ReturnRequest::query()
+            ->with('history')
+            ->where('don_hang_id', $orderId)
+            ->where('tai_khoan_id', $accountId)
+            ->orderByDesc('id')
+            ->get();
     }
 
     public function ownsOrder(object $order, int $accountId): bool

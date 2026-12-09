@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\AccountAddressController;
+use App\Http\Controllers\AccountOrderController;
 use App\Http\Controllers\Admin\BannerController;
 use App\Http\Controllers\Admin\CategoryController;
 use App\Http\Controllers\Admin\DashboardController;
@@ -14,13 +16,11 @@ use App\Http\Controllers\Admin\ReviewController;
 use App\Http\Controllers\Admin\SupportChatController as AdminSupportChatController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\VoucherController;
-use App\Http\Controllers\AccountAddressController;
-use App\Http\Controllers\AccountOrderController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\NewsController;
 use App\Http\Controllers\StorefrontController;
-use App\Models\Product;
 use App\Http\Controllers\SupportChatController;
+use App\Models\Product;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('guest')->group(function () {
@@ -64,6 +64,10 @@ Route::middleware('auth')->group(function () {
         ->whereNumber('order')
         ->middleware('throttle:20,1')
         ->name('account.orders.reviews.store');
+    Route::post('/orders/{order}/return-requests', [AccountOrderController::class, 'storeReturnRequest'])
+        ->whereNumber('order')
+        ->middleware('throttle:20,1')
+        ->name('account.orders.return-requests.store');
 });
 
 Route::get('/', function () {

@@ -429,6 +429,8 @@
                     </div>
                 </section>
 
+                @include('storefront.orders.partials.return-request')
+
                 {{-- Timeline lịch sử trạng thái --}}
                 <section class="detail-panel" aria-labelledby="order-timeline-heading">
                     <h2 id="order-timeline-heading" class="detail-panel-title">

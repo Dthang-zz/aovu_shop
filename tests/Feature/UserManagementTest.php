@@ -22,51 +22,73 @@ class UserManagementTest extends TestCase
     {
         parent::setUp();
 
-        Schema::create('chuc_vus', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ten_chuc_vu')->nullable();
-            $table->text('mo_ta')->nullable();
-        });
-        Schema::create('tai_khoans', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ho_ten', 50)->nullable();
-            $table->string('anh_dai_dien')->nullable();
-            $table->date('ngay_sinh')->nullable();
-            $table->string('email')->unique();
-            $table->string('so_dien_thoai', 15)->nullable();
-            $table->unsignedTinyInteger('gioi_tinh')->nullable();
-            $table->string('mat_khau')->nullable();
-            $table->unsignedInteger('chuc_vu_id')->nullable();
-            $table->boolean('trang_thai')->nullable();
-            $table->dateTime('ngay_tao')->nullable();
-        });
-        Schema::create('don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ma_don_hang')->nullable();
-            $table->unsignedInteger('tai_khoan_id')->nullable();
-            $table->dateTime('ngay_dat')->nullable();
-            $table->decimal('tong_tien', 12, 0)->nullable();
-            $table->unsignedTinyInteger('trang_thai')->nullable();
-        });
-        Schema::create('danh_gias', function (Blueprint $table) {
-            $table->increments('id');
-            $table->unsignedInteger('san_pham_id')->nullable();
-            $table->unsignedInteger('tai_khoan_id')->nullable();
-            $table->unsignedTinyInteger('so_sao')->nullable();
-            $table->text('noi_dung')->nullable();
-            $table->dateTime('ngay_dang')->nullable();
-            $table->unsignedTinyInteger('trang_thai')->nullable();
-        });
-        foreach (['dia_chis', 'gio_hangs', 'yeu_thichs'] as $tableName) {
-            Schema::create($tableName, function (Blueprint $table) {
+        if (! Schema::hasTable('chuc_vus')) {
+            Schema::create('chuc_vus', function (Blueprint $table) {
                 $table->increments('id');
-                $table->unsignedInteger('tai_khoan_id')->nullable();
+                $table->string('ten_chuc_vu')->nullable();
+                $table->text('mo_ta')->nullable();
             });
         }
-        Schema::create('lich_su_trang_thai_don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->unsignedInteger('nguoi_cap_nhat_id')->nullable();
-        });
+        if (! Schema::hasTable('tai_khoans')) {
+            Schema::create('tai_khoans', function (Blueprint $table) {
+                $table->increments('id');
+                $table->string('ho_ten', 50)->nullable();
+                $table->string('anh_dai_dien')->nullable();
+                $table->date('ngay_sinh')->nullable();
+                $table->string('email')->unique();
+                $table->string('so_dien_thoai', 15)->nullable();
+                $table->unsignedTinyInteger('gioi_tinh')->nullable();
+                $table->string('mat_khau')->nullable();
+                $table->unsignedInteger('chuc_vu_id')->nullable();
+                $table->boolean('trang_thai')->nullable();
+                $table->dateTime('ngay_tao')->nullable();
+            });
+        }
+        if (! Schema::hasTable('don_hangs')) {
+            Schema::create('don_hangs', function (Blueprint $table) {
+                $table->increments('id');
+                $table->string('ma_don_hang')->nullable();
+                $table->unsignedInteger('tai_khoan_id')->nullable();
+                $table->dateTime('ngay_dat')->nullable();
+                $table->decimal('tong_tien', 12, 0)->nullable();
+                $table->unsignedTinyInteger('trang_thai')->nullable();
+            });
+        }
+        if (! Schema::hasTable('danh_gias')) {
+            Schema::create('danh_gias', function (Blueprint $table) {
+                $table->increments('id');
+                $table->unsignedInteger('san_pham_id')->nullable();
+                $table->unsignedInteger('tai_khoan_id')->nullable();
+                $table->unsignedTinyInteger('so_sao')->nullable();
+                $table->text('noi_dung')->nullable();
+                $table->dateTime('ngay_dang')->nullable();
+                $table->unsignedTinyInteger('trang_thai')->nullable();
+            });
+        }
+        foreach (['dia_chis', 'gio_hangs', 'yeu_thichs'] as $tableName) {
+            if (! Schema::hasTable($tableName)) {
+                Schema::create($tableName, function (Blueprint $table) {
+                    $table->increments('id');
+                    $table->unsignedInteger('tai_khoan_id')->nullable();
+                });
+            }
+        }
+        if (! Schema::hasTable('lich_su_trang_thai_don_hangs')) {
+            Schema::create('lich_su_trang_thai_don_hangs', function (Blueprint $table) {
+                $table->increments('id');
+                $table->unsignedInteger('nguoi_cap_nhat_id')->nullable();
+            });
+        }
+
+        $adminRole = ChucVu::firstOrCreate(['ten_chuc_vu' => 'Admin']);
+        $this->actingAs(TaiKhoan::create([
+            'ho_ten' => 'Tài khoản quản trị',
+            'email' => 'admin-users@example.test',
+            'mat_khau' => 'Password123!',
+            'chuc_vu_id' => $adminRole->id,
+            'trang_thai' => true,
+            'ngay_tao' => now(),
+        ]));
     }
 
     public function test_user_list_filters_by_search_role_status_and_gender(): void
@@ -186,7 +208,7 @@ class UserManagementTest extends TestCase
             ->assertRedirect(route('admin.users.create'))
             ->assertSessionHasErrors(['email', 'chuc_vu_id', 'anh_dai_dien']);
 
-        $this->assertDatabaseCount('tai_khoans', 1);
+        $this->assertDatabaseCount('tai_khoans', 2);
     }
 
     public function test_uploading_new_avatar_replaces_and_removes_the_previous_file(): void
@@ -291,6 +313,7 @@ class UserManagementTest extends TestCase
         foreach ([0, 1, 2, 3, 4] as $status) {
             $user = $this->createUser();
             DB::table('don_hangs')->insert([
+                'ma_don_hang' => 'ORD-USER-'.$status,
                 'tai_khoan_id' => $user->id,
                 'trang_thai' => $status,
             ]);
