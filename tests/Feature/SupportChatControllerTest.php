@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\SupportConversation;
+use App\Models\SupportMessage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class SupportChatControllerTest extends TestCase
@@ -79,5 +81,87 @@ class SupportChatControllerTest extends TestCase
 
         $this->assertDatabaseCount('support_conversations', 0);
         $this->assertDatabaseCount('support_messages', 0);
+    }
+
+    public function test_customer_receives_gemini_ai_reply(): void
+    {
+        config([
+            'services.gemini.api_key' => 'test-gemini-key',
+            'services.gemini.model' => 'gemini-test',
+            'services.gemini.base_url' => 'https://generativelanguage.googleapis.com',
+        ]);
+
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => 'Bạn có thể thử Áo sơ mi Linen AOVU, chất liệu thoáng mát.',
+                        ]],
+                    ],
+                ]],
+            ]),
+        ]);
+
+        $this->withSession(['support_chat_token' => 'gemini-customer-token'])
+            ->postJson(route('support-chat.store'), [
+                'name' => 'Nguyễn An',
+                'message' => 'Gợi ý áo mặc mùa hè.',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('messages.1.sender_type', SupportMessage::SENDER_AI)
+            ->assertJsonPath('messages.1.sender_name', 'Trợ lý AOVU AI')
+            ->assertJsonPath('messages.1.body', 'Bạn có thể thử Áo sơ mi Linen AOVU, chất liệu thoáng mát.');
+
+        $this->assertDatabaseHas('support_messages', [
+            'sender_type' => SupportMessage::SENDER_AI,
+            'sender_name' => 'Trợ lý AOVU AI',
+            'body' => 'Bạn có thể thử Áo sơ mi Linen AOVU, chất liệu thoáng mát.',
+        ]);
+
+        Http::assertSent(fn ($request): bool => $request->url() === 'https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent'
+            && $request->hasHeader('x-goog-api-key', 'test-gemini-key')
+        );
+    }
+
+    public function test_chat_falls_back_when_gemini_api_key_is_missing(): void
+    {
+        config(['services.gemini.api_key' => null]);
+        Http::preventStrayRequests();
+
+        $this->withSession(['support_chat_token' => 'no-ai-key-token'])
+            ->postJson(route('support-chat.store'), [
+                'name' => 'Nguyễn Bình',
+                'message' => 'Tôi cần tư vấn.',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('messages.1.sender_type', SupportMessage::SENDER_AI)
+            ->assertJsonPath('messages.1.body', 'Trợ lý AI đang chưa sẵn sàng. Bạn vẫn có thể gửi tin nhắn để đội ngũ AOVU hỗ trợ trực tiếp.');
+
+        Http::assertNothingSent();
+    }
+
+    public function test_chat_falls_back_when_gemini_connection_fails(): void
+    {
+        config([
+            'services.gemini.api_key' => 'test-gemini-key',
+            'services.gemini.model' => 'gemini-test',
+            'services.gemini.base_url' => 'https://generativelanguage.googleapis.com',
+        ]);
+
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent' => Http::failedConnection(),
+        ]);
+
+        $this->withSession(['support_chat_token' => 'failed-gemini-token'])
+            ->postJson(route('support-chat.store'), [
+                'name' => 'Nguyễn Bình',
+                'message' => 'Tôi cần tư vấn.',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('messages.1.sender_type', SupportMessage::SENDER_AI)
+            ->assertJsonPath('messages.1.body', 'Trợ lý AI đang chưa sẵn sàng. Bạn vẫn có thể gửi tin nhắn để đội ngũ AOVU hỗ trợ trực tiếp.');
     }
 }

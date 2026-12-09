@@ -16,6 +16,8 @@ class SupportMessage extends Model
 
     public const SENDER_STAFF = 'staff';
 
+    public const SENDER_AI = 'ai';
+
     protected $fillable = [
         'sender_type',
         'sender_name',

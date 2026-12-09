@@ -19,4 +19,5 @@
     <p class="text-center text-muted small"><a href="{{ route('shop.products.index') }}"><i class="fas fa-arrow-left mr-1"></i>Quay về cửa hàng</a></p>
 </div>
 <script src="{{ asset('adminlte/plugins/jquery/jquery.min.js') }}"></script><script src="{{ asset('adminlte/plugins/bootstrap/js/bootstrap.bundle.min.js') }}"></script>
+@include('storefront.partials.support-chat-widget')
 </body></html>

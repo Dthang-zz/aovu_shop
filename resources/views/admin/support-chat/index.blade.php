@@ -70,6 +70,11 @@
             background: #eceeff;
         }
 
+        .support-message.is-ai {
+            background: #e9f7ef;
+            border-left: 3px solid #2e8b57;
+        }
+
         .support-message small {
             display: block;
             margin-top: 5px;
@@ -287,7 +292,8 @@
 
                 var bubble = document.createElement('div');
                 bubble.className = 'support-message'
-                    + (message.sender_type === 'staff' ? ' is-staff' : '');
+                    + (message.sender_type === 'staff' ? ' is-staff'
+                        : (message.sender_type === 'ai' ? ' is-ai' : ''));
                 bubble.dataset.messageId = message.id;
 
                 var body = document.createElement('div');
@@ -295,7 +301,8 @@
                 bubble.appendChild(body);
 
                 var details = document.createElement('small');
-                details.textContent = (message.sender_name || (message.sender_type === 'staff' ? 'CSKH' : 'Khách hàng'))
+                details.textContent = (message.sender_name || (message.sender_type === 'staff' ? 'CSKH'
+                        : (message.sender_type === 'ai' ? 'Trợ lý AOVU AI' : 'Khách hàng')))
                     + ' · ' + message.created_at;
                 bubble.appendChild(details);
                 messageList.appendChild(bubble);

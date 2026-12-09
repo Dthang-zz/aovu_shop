@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\SupportConversation;
 use App\Models\SupportMessage;
+use App\Services\GeminiProductAssistant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -45,7 +46,7 @@ class SupportChatController extends Controller
         ]);
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, GeminiProductAssistant $assistant): JsonResponse
     {
         $data = $request->validate([
             'name' => ['nullable', 'string', 'max:100'],
@@ -88,13 +89,24 @@ class SupportChatController extends Controller
         ]);
         $conversation->touch();
 
+        $messages = [$this->formatMessage($message)];
+        $aiReply = $assistant->reply($conversation, trim($data['message']));
+        $aiMessage = $conversation->messages()->create([
+            'sender_type' => SupportMessage::SENDER_AI,
+            'sender_name' => 'Trợ lý AOVU AI',
+            'body' => $aiReply
+                ?? 'Trợ lý AI đang chưa sẵn sàng. Bạn vẫn có thể gửi tin nhắn để đội ngũ AOVU hỗ trợ trực tiếp.',
+        ]);
+        $conversation->touch();
+        $messages[] = $this->formatMessage($aiMessage);
+
         return response()->json([
             'conversation' => [
                 'id' => $conversation->id,
                 'customer_name' => $conversation->customer_name,
                 'status' => $conversation->status,
             ],
-            'messages' => [$this->formatMessage($message)],
+            'messages' => $messages,
         ], 201);
     }
 
