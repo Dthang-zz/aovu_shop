@@ -6,9 +6,12 @@ use App\Models\ChucVu;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\Review;
 use App\Models\TaiKhoan;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class CustomerOrderHistoryTest extends TestCase
@@ -660,6 +663,127 @@ class CustomerOrderHistoryTest extends TestCase
         }
 
         $this->assertDatabaseCount('danh_gias', 2);
+    }
+
+    public function test_customer_can_attach_one_to_three_images_to_review_and_invalid_uploads_are_rejected(): void
+    {
+        Storage::fake('public');
+
+        $customer = $this->createCustomer('photo-reviewer@example.test', 'Khách Ảnh Thật');
+        [$product, $variant] = $this->createProductWithVariant('REV-IMG', 250000, 5);
+        [$product2, $variant2] = $this->createProductWithVariant('REV-IMG2', 150000, 5);
+
+        $orderId = $this->createOrder([
+            'ma_don_hang' => 'AO-REVIEW-IMG',
+            'tai_khoan_id' => $customer->id,
+            'trang_thai' => Order::STATUS_COMPLETED,
+            'trang_thai_thanh_toan' => Order::PAYMENT_PAID,
+        ]);
+        $itemId = DB::table('chi_tiet_don_hangs')->insertGetId([
+            'don_hang_id' => $orderId,
+            'san_pham_id' => $product->id,
+            'product_variant_id' => $variant->id,
+            'ten_san_pham' => $product->ten_san_pham,
+            'don_gia' => 250000,
+            'so_luong' => 1,
+            'thanh_tien' => 250000,
+        ]);
+        $item2Id = DB::table('chi_tiet_don_hangs')->insertGetId([
+            'don_hang_id' => $orderId,
+            'san_pham_id' => $product2->id,
+            'product_variant_id' => $variant2->id,
+            'ten_san_pham' => $product2->ten_san_pham,
+            'don_gia' => 150000,
+            'so_luong' => 1,
+            'thanh_tien' => 150000,
+        ]);
+
+        $this->actingAs($customer)
+            ->get(route('account.orders.show', $orderId))
+            ->assertOk()
+            ->assertSee('multipart/form-data', false)
+            ->assertSee('name="images[]"', false);
+
+        $payload = fn (int $id, int $productId, array $images): array => [
+            'chi_tiet_don_hang_id' => $id,
+            'san_pham_id' => $productId,
+            'so_sao' => 5,
+            'noi_dung' => 'Ảnh thật sản phẩm',
+            'images' => $images,
+        ];
+
+        // Quá 3 ảnh bị từ chối
+        $this->actingAs($customer)
+            ->post(route('account.orders.reviews.store', $orderId), $payload($itemId, $product->id, [
+                UploadedFile::fake()->image('a.jpg'),
+                UploadedFile::fake()->image('b.jpg'),
+                UploadedFile::fake()->image('c.jpg'),
+                UploadedFile::fake()->image('d.jpg'),
+            ]))
+            ->assertSessionHasErrors('images');
+
+        // Sai định dạng bị từ chối
+        $this->actingAs($customer)
+            ->post(route('account.orders.reviews.store', $orderId), $payload($itemId, $product->id, [
+                UploadedFile::fake()->create('doc.pdf', 100, 'application/pdf'),
+            ]))
+            ->assertSessionHasErrors('images.0');
+
+        // Ảnh quá 2MB bị từ chối
+        $this->actingAs($customer)
+            ->post(route('account.orders.reviews.store', $orderId), $payload($itemId, $product->id, [
+                UploadedFile::fake()->image('big.jpg')->size(3000),
+            ]))
+            ->assertSessionHasErrors('images.0');
+
+        $this->assertDatabaseCount('danh_gias', 0);
+        $this->assertSame([], Storage::disk('public')->allFiles());
+
+        // Gửi 3 ảnh hợp lệ
+        $this->actingAs($customer)
+            ->post(route('account.orders.reviews.store', $orderId), $payload($itemId, $product->id, [
+                UploadedFile::fake()->image('a.jpg'),
+                UploadedFile::fake()->image('b.png'),
+                UploadedFile::fake()->image('c.webp'),
+            ]))
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('success');
+
+        $review = Review::query()->where('chi_tiet_don_hang_id', $itemId)->firstOrFail();
+        $this->assertCount(3, $review->hinh_anhs);
+        foreach ($review->hinh_anhs as $path) {
+            $this->assertStringStartsWith('reviews/', $path);
+            Storage::disk('public')->assertExists($path);
+        }
+
+        // Đánh giá không kèm ảnh vẫn hợp lệ; 1 ảnh
+        $this->actingAs($customer)
+            ->post(route('account.orders.reviews.store', $orderId), $payload($item2Id, $product2->id, [
+                UploadedFile::fake()->image('one.jpg'),
+            ]))
+            ->assertSessionHas('success');
+        $this->assertCount(1, Review::query()->where('chi_tiet_don_hang_id', $item2Id)->firstOrFail()->hinh_anhs);
+
+        // Trùng đánh giá không lưu thêm ảnh
+        $filesBefore = count(Storage::disk('public')->allFiles());
+        $this->actingAs($customer)
+            ->post(route('account.orders.reviews.store', $orderId), $payload($itemId, $product->id, [
+                UploadedFile::fake()->image('dup.jpg'),
+            ]))
+            ->assertSessionHasErrors('review');
+        $this->assertCount($filesBefore, Storage::disk('public')->allFiles());
+
+        // Hiển thị ảnh trên chi tiết đơn và chi tiết sản phẩm
+        $urls = $review->imageUrls();
+        $this->assertCount(3, $urls);
+
+        $orderPage = $this->actingAs($customer)->get(route('account.orders.show', $orderId))->assertOk();
+        $productPage = $this->get(route('shop.products.show', $product))->assertOk();
+        foreach ($urls as $url) {
+            $orderPage->assertSee($url, false);
+            $productPage->assertSee($url, false);
+        }
+        $productPage->assertSee('Ảnh thật sản phẩm');
     }
 
     private function createCustomer(string $email, string $name): TaiKhoan

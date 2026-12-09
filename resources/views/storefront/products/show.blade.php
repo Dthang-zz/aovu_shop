@@ -220,8 +220,20 @@
                                     </div>
                                     <small class="text-muted">{{ $review->ngay_dang ? \Illuminate\Support\Carbon::parse($review->ngay_dang)->format('d/m/Y') : '' }}</small>
                                 </div>
+                                @if ($review->variant_label)
+                                    <div class="small text-muted mt-1">Phân loại: {{ $review->variant_label }}</div>
+                                @endif
                                 @if ($review->noi_dung)
                                     <p class="mb-0 mt-2 text-break">{{ $review->noi_dung }}</p>
+                                @endif
+                                @if (!empty($review->image_urls))
+                                    <div class="d-flex flex-wrap mt-2 review-photos" style="gap: 8px;">
+                                        @foreach ($review->image_urls as $photoUrl)
+                                            <a href="{{ $photoUrl }}" class="review-photo-link" data-toggle="modal" data-target="#reviewPhotoModal" data-src="{{ $photoUrl }}">
+                                                <img src="{{ $photoUrl }}" alt="Ảnh đánh giá của khách hàng" class="rounded border" style="width: 80px; height: 80px; object-fit: cover;" loading="lazy">
+                                            </a>
+                                        @endforeach
+                                    </div>
                                 @endif
                                 @if ($review->phan_hoi)
                                     <div class="bg-light rounded p-3 mt-3">
@@ -238,4 +250,25 @@
             @endif
         </div>
     </section>
+
+    <div class="modal fade" id="reviewPhotoModal" tabindex="-1" role="dialog" aria-label="Ảnh đánh giá" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-body text-center p-2">
+                    <button type="button" class="close position-absolute" style="right: 12px; top: 6px; z-index: 2;" data-dismiss="modal" aria-label="Đóng"><span aria-hidden="true">&times;</span></button>
+                    <img id="reviewPhotoModalImage" src="" alt="Ảnh đánh giá phóng to" class="img-fluid">
+                </div>
+            </div>
+        </div>
+    </div>
 @endsection
+
+@push('scripts')
+    <script>
+        document.querySelectorAll('.review-photo-link').forEach(function (link) {
+            link.addEventListener('click', function () {
+                document.getElementById('reviewPhotoModalImage').src = link.dataset.src;
+            });
+        });
+    </script>
+@endpush

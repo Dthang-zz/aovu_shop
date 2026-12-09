@@ -5,12 +5,14 @@ namespace App\Services;
 use App\Models\Order;
 use App\Models\Review;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class CustomerOrderService
 {
@@ -379,7 +381,7 @@ class CustomerOrderService
     /**
      * Gửi đánh giá sản phẩm cho đơn hàng đã hoàn thành (chống đánh giá trùng & sản phẩm ngoài đơn).
      *
-     * @param  array{chi_tiet_don_hang_id?: int|null, san_pham_id?: int|null, so_sao: int, noi_dung: string}  $payload
+     * @param  array{chi_tiet_don_hang_id?: int|null, san_pham_id?: int|null, so_sao: int, noi_dung: string, images?: array<int, UploadedFile>|null}  $payload
      */
     public function submitReview(int $orderId, int $accountId, array $payload): Review
     {
@@ -473,15 +475,38 @@ class CustomerOrderService
                 ]);
             }
 
-            return Review::query()->create([
-                'san_pham_id' => $productId,
-                'tai_khoan_id' => $accountId,
-                'chi_tiet_don_hang_id' => (int) $matchedItem->id,
-                'so_sao' => (int) $payload['so_sao'],
-                'noi_dung' => $comment,
-                'ngay_dang' => now(),
-                'trang_thai' => Review::STATUS_VISIBLE,
-            ]);
+            $storedImages = [];
+
+            try {
+                foreach (array_slice((array) ($payload['images'] ?? []), 0, 3) as $file) {
+                    if ($file instanceof UploadedFile && $file->isValid()) {
+                        $path = $file->store('reviews', 'public');
+                        if (is_string($path)) {
+                            $storedImages[] = $path;
+                        }
+                    }
+                }
+
+                $attributes = [
+                    'san_pham_id' => $productId,
+                    'tai_khoan_id' => $accountId,
+                    'chi_tiet_don_hang_id' => (int) $matchedItem->id,
+                    'so_sao' => (int) $payload['so_sao'],
+                    'noi_dung' => $comment,
+                    'ngay_dang' => now(),
+                    'trang_thai' => Review::STATUS_VISIBLE,
+                ];
+
+                if ($storedImages !== [] && Schema::hasColumn('danh_gias', 'hinh_anhs')) {
+                    $attributes['hinh_anhs'] = $storedImages;
+                }
+
+                return Review::query()->create($attributes);
+            } catch (Throwable $exception) {
+                Storage::disk('public')->delete($storedImages);
+
+                throw $exception;
+            }
         });
     }
 

@@ -116,7 +116,7 @@ class ReviewController extends Controller
         $review = $this->reviewQuery()
             ->where('reviews.id', $review->getKey())
             ->firstOrFail();
-        $review->photos = $this->photoUrls($review->hinh_anh);
+        $review->photos = Review::imageUrlsFromRow($review);
 
         return view('admin.reviews.show', [
             'review' => $review,

@@ -6,6 +6,8 @@ use App\Models\Banner;
 use App\Models\DiaChi;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\Review;
+use App\Models\TaiKhoan;
 use App\Services\AddressBookService;
 use App\Services\CartService;
 use App\Services\CheckoutService;
@@ -57,9 +59,15 @@ class StorefrontController extends Controller
         foreach ($variants as $variant) {
             $attributes = $variant->attribute_values ?? [];
             if ($attributes === []) {
-                if ($variant->color) $attributes['Màu sắc'] = $variant->color;
-                if ($variant->size) $attributes['Kích thước'] = $variant->size;
-                if ($attributes === []) $attributes['Phân loại'] = $variant->sku;
+                if ($variant->color) {
+                    $attributes['Màu sắc'] = $variant->color;
+                }
+                if ($variant->size) {
+                    $attributes['Kích thước'] = $variant->size;
+                }
+                if ($attributes === []) {
+                    $attributes['Phân loại'] = $variant->sku;
+                }
             }
             $variant->setAttribute('display_attributes', $attributes);
             foreach ($attributes as $name => $value) {
@@ -86,13 +94,31 @@ class StorefrontController extends Controller
                 ? 'reviews.phan_hoi'
                 : DB::raw('NULL as phan_hoi');
 
+            foreach (['hinh_anhs', 'hinh_anh'] as $imageColumn) {
+                $reviewColumns[] = Schema::hasColumn('danh_gias', $imageColumn)
+                    ? 'reviews.'.$imageColumn
+                    : DB::raw('NULL as '.$imageColumn);
+            }
+            $reviewColumns[] = Schema::hasTable('chi_tiet_don_hangs')
+                ? 'order_items.ten_san_pham as purchased_name'
+                : DB::raw('NULL as purchased_name');
+
             $reviews = DB::table('danh_gias as reviews')
                 ->leftJoin('tai_khoans as accounts', 'accounts.id', '=', 'reviews.tai_khoan_id')
+                ->leftJoin('chi_tiet_don_hangs as order_items', 'order_items.id', '=', 'reviews.chi_tiet_don_hang_id')
                 ->where('reviews.san_pham_id', $product->id)
                 ->orderByDesc('reviews.ngay_dang')
                 ->orderByDesc('reviews.id')
                 ->limit(10)
-                ->get($reviewColumns);
+                ->get($reviewColumns)
+                ->each(function (object $review) use ($product): void {
+                    $review->image_urls = Review::imageUrlsFromRow($review);
+                    $snapshot = trim((string) ($review->purchased_name ?? ''));
+                    $review->variant_label = preg_match('/\(([^()]+)\)$/u', $snapshot, $matches) === 1
+                        && $snapshot !== (string) $product->ten_san_pham
+                        ? trim($matches[1])
+                        : null;
+                });
         }
 
         return view('storefront.products.show', [
@@ -564,7 +590,7 @@ class StorefrontController extends Controller
 
         $savedAddresses = auth()->check()
             ? $addressBook->listForAccount((int) auth()->id())
-            : new EloquentCollection();
+            : new EloquentCollection;
         $selectedSavedAddress = $this->resolveSelectedSavedAddress($request, $savedAddresses);
         $shippingDestination = $this->resolveCheckoutShippingDestination($request, false, $selectedSavedAddress);
 
@@ -721,7 +747,7 @@ class StorefrontController extends Controller
             return [];
         }
 
-        /** @var \App\Models\TaiKhoan $account */
+        /** @var TaiKhoan $account */
         $account = auth()->user();
         $defaultAddress = $selectedAddress;
 
@@ -1028,8 +1054,7 @@ class StorefrontController extends Controller
 
         if (! $paymentMethod) {
             throw ValidationException::withMessages([
-                'phuong_thuc_thanh_toan_id' =>
-                'Phương thức thanh toán không khả dụng.',
+                'phuong_thuc_thanh_toan_id' => 'Phương thức thanh toán không khả dụng.',
             ]);
         }
 
@@ -1091,16 +1116,16 @@ class StorefrontController extends Controller
 
         if ($isBankTransfer) {
             $bank = config('aovu_payment.bank_transfer');
-            $transferContent = 'AOVU ' . $confirmation['order_code'];
+            $transferContent = 'AOVU '.$confirmation['order_code'];
 
             $qrUrl = 'https://img.vietqr.io/image/'
-                . rawurlencode((string) $bank['bank_bin'])
-                . '-'
-                . rawurlencode((string) $bank['account_number'])
-                . '-'
-                . rawurlencode((string) ($bank['qr_template'] ?? 'compact2'))
-                . '.svg?'
-                . http_build_query([
+                .rawurlencode((string) $bank['bank_bin'])
+                .'-'
+                .rawurlencode((string) $bank['account_number'])
+                .'-'
+                .rawurlencode((string) ($bank['qr_template'] ?? 'compact2'))
+                .'.svg?'
+                .http_build_query([
                     'amount' => (int) $confirmation['total'],
                     'addInfo' => $transferContent,
                     'accountName' => $bank['account_name'],

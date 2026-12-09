@@ -127,6 +127,18 @@
                         <td class="pl-3" style="min-width: 230px">
                             <div class="font-weight-bold text-dark">{{ $review->customer_name ?: 'Khách hàng' }}</div>
                             <div class="small text-muted">{{ \Illuminate\Support\Str::limit($review->noi_dung ?: 'Không có nội dung.', 110) }}</div>
+                            @php
+                                $reviewPhotos = \App\Models\Review::imageUrlsFromRow($review);
+                            @endphp
+                            @if ($reviewPhotos !== [])
+                                <div class="d-flex mt-1" style="gap: 4px">
+                                    @foreach ($reviewPhotos as $reviewPhoto)
+                                        <a href="{{ $reviewPhoto }}" target="_blank" rel="noopener noreferrer">
+                                            <img src="{{ $reviewPhoto }}" alt="Ảnh đánh giá #{{ $review->id }}" class="img-thumbnail p-0" style="width: 40px;height: 40px;object-fit: cover">
+                                        </a>
+                                    @endforeach
+                                </div>
+                            @endif
                         </td>
                         <td>{{ $review->product_name ?: 'Sản phẩm đã xóa' }}</td>
                         <td class="text-nowrap">

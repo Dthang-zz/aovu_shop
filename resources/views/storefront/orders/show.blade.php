@@ -291,6 +291,18 @@
                                         @if (!empty($item->review->noi_dung))
                                             <p class="mb-0 mt-2 small text-dark text-break">{{ $item->review->noi_dung }}</p>
                                         @endif
+                                        @php
+                                            $reviewImageUrls = \App\Models\Review::imageUrlsFromRow($item->review);
+                                        @endphp
+                                        @if ($reviewImageUrls !== [])
+                                            <div class="d-flex flex-wrap mt-2" style="gap: 8px;">
+                                                @foreach ($reviewImageUrls as $reviewImageUrl)
+                                                    <a href="{{ $reviewImageUrl }}" target="_blank" rel="noopener">
+                                                        <img src="{{ $reviewImageUrl }}" alt="Ảnh đánh giá" class="rounded border" style="width: 64px; height: 64px; object-fit: cover;">
+                                                    </a>
+                                                @endforeach
+                                            </div>
+                                        @endif
                                         @if (!empty($item->review->phan_hoi))
                                             <div class="bg-white border rounded p-2 mt-2 small">
                                                 <strong class="text-primary">Phản hồi từ AOVU Shop:</strong>
@@ -304,7 +316,7 @@
                                         $selectedStars = $isCurrentOldItem ? (int) old('so_sao', 5) : 5;
                                     @endphp
                                     <div class="review-box">
-                                        <form action="{{ route('account.orders.reviews.store', $order->id) }}" method="POST">
+                                        <form action="{{ route('account.orders.reviews.store', $order->id) }}" method="POST" enctype="multipart/form-data">
                                             @csrf
                                             <input type="hidden" name="chi_tiet_don_hang_id" value="{{ $item->id }}">
                                             <input type="hidden" name="san_pham_id" value="{{ $item->product_id }}">
@@ -330,6 +342,15 @@
                                             <div class="form-group mb-2">
                                                 <textarea name="noi_dung" rows="2" class="form-control form-control-sm" maxlength="2000"
                                                     placeholder="Chia sẻ cảm nhận của bạn về chất liệu, form dáng sản phẩm..." required>{{ $isCurrentOldItem ? old('noi_dung') : '' }}</textarea>
+                                            </div>
+
+                                            <div class="form-group mb-2">
+                                                <label for="review-images-{{ $item->id }}" class="small text-muted mb-1">
+                                                    <i class="far fa-image mr-1"></i>Ảnh thực tế (tùy chọn, tối đa 3 ảnh jpg/png/webp, 2MB mỗi ảnh)
+                                                </label>
+                                                <input type="file" id="review-images-{{ $item->id }}" name="images[]" class="form-control-file small js-review-images @error('images') is-invalid @enderror"
+                                                    accept="image/jpeg,image/png,image/webp" multiple data-preview="#review-preview-{{ $item->id }}">
+                                                <div id="review-preview-{{ $item->id }}" class="d-flex flex-wrap mt-2" style="gap: 8px;"></div>
                                             </div>
 
                                             <div class="text-right">
@@ -514,3 +535,28 @@
         </div>
     </div>
 @endsection
+
+@push('scripts')
+    <script>
+        document.querySelectorAll('.js-review-images').forEach(function (input) {
+            input.addEventListener('change', function () {
+                var preview = document.querySelector(input.dataset.preview);
+                preview.innerHTML = '';
+                if (input.files.length > 3) {
+                    alert('Chỉ được chọn tối đa 3 ảnh.');
+                    input.value = '';
+                    return;
+                }
+                Array.prototype.forEach.call(input.files, function (file) {
+                    if (!file.type.startsWith('image/')) { return; }
+                    var img = document.createElement('img');
+                    img.src = URL.createObjectURL(file);
+                    img.alt = file.name;
+                    img.className = 'rounded border';
+                    img.style.cssText = 'width:64px;height:64px;object-fit:cover';
+                    preview.appendChild(img);
+                });
+            });
+        });
+    </script>
+@endpush
