@@ -126,6 +126,89 @@
             color: #161616
         }
 
+        .aovu-nav-dropdown {
+            position: relative;
+        }
+
+        .aovu-nav-dropbtn {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            min-height: 40px;
+            padding: 0 17px;
+            border: 0;
+            border-radius: 999px;
+            background: transparent;
+            color: inherit;
+            font-size: 12px;
+            letter-spacing: -.02em;
+            transition: .2s;
+        }
+
+        .aovu-nav-dropbtn:hover,
+        .aovu-nav-dropdown:hover .aovu-nav-dropbtn {
+            background: rgba(255, 255, 255, .2);
+        }
+
+        .aovu-nav-menu {
+            display: none;
+            position: absolute;
+            left: 0;
+            top: calc(100% + 8px);
+            min-width: 260px;
+            padding: 10px;
+            border-radius: 16px;
+            background: #fff;
+            color: var(--ink);
+            border: 1px solid #e6ebf4;
+            box-shadow: 0 18px 40px rgba(13, 27, 62, .16);
+            z-index: 1200;
+        }
+
+        .aovu-nav-dropdown:hover .aovu-nav-menu,
+        .aovu-nav-dropdown:focus-within .aovu-nav-menu {
+            display: block;
+        }
+
+        .aovu-nav-menu a {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            min-height: 36px;
+            padding: 6px 12px;
+            border-radius: 10px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #1c263b;
+        }
+
+        .aovu-nav-menu a:hover {
+            background: #f2f5fc;
+            color: #164de0;
+        }
+
+        .aovu-nav-sub {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px 10px;
+            padding: 2px 12px 8px 20px;
+        }
+
+        .aovu-nav-sub a {
+            display: inline;
+            min-height: auto;
+            padding: 0;
+            font-size: 11px;
+            font-weight: 500;
+            color: #6b7689;
+        }
+
+        .aovu-nav-sub a:hover {
+            background: transparent;
+            color: #164de0;
+            text-decoration: underline;
+        }
+
         .aovu-actions {
             display: flex;
             align-items: center;
@@ -504,6 +587,28 @@
             <a href="{{ route('home') }}" class="{{ request()->routeIs('home') ? 'active' : '' }}">TRANG CHỦ</a>
             <a href="{{ route('shop.products.index') }}"
                 class="{{ request()->routeIs('shop.products.*') ? 'active' : '' }}">SẢN PHẨM</a>
+            @if(($navCategories ?? collect())->isNotEmpty())
+                <div class="aovu-nav-dropdown">
+                    <button type="button" class="aovu-nav-dropbtn">DANH MỤC ▾</button>
+                    <div class="aovu-nav-menu">
+                        @foreach($navCategories as $navCat)
+                            <a href="{{ route('shop.products.index', ['category' => $navCat->id]) }}">
+                                <span>{{ $navCat->ten_danh_muc }}</span>
+                                @if(isset($navCat->products_count))
+                                    <span style="font-size:11px;color:#7a8599">{{ $navCat->products_count }}</span>
+                                @endif
+                            </a>
+                            @if($navCat->children->isNotEmpty())
+                                <div class="aovu-nav-sub">
+                                    @foreach($navCat->children as $navChild)
+                                        <a href="{{ route('shop.products.index', ['category' => $navChild->id]) }}">{{ $navChild->ten_danh_muc }}</a>
+                                    @endforeach
+                                </div>
+                            @endif
+                        @endforeach
+                    </div>
+                </div>
+            @endif
             <a href="{{ Route::has('promotions.index') ? route('promotions.index') : '#' }}"
                 class="{{ request()->routeIs('promotions.*') ? 'active' : '' }}">KHUYẾN MÃI</a>
             <a href="{{ Route::has('news.index') ? route('news.index') : '#' }}"

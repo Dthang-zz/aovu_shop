@@ -23,8 +23,12 @@ use App\Http\Controllers\PromotionPageController;
 use App\Http\Controllers\StorefrontController;
 use App\Http\Controllers\SupportChatController;
 use App\Http\Controllers\WishlistController;
+use App\Models\Banner;
+use App\Models\Category;
 use App\Models\Product;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'loginForm'])->name('login');
@@ -69,6 +73,10 @@ Route::middleware('auth')->group(function () {
 });
 
 Route::get('/', function () {
+    $banners = Schema::hasTable('banners')
+        ? Banner::query()->active()->ordered()->get()
+        : collect();
+
     $latestProducts = Product::query()
         ->where('trang_thai', true)
         ->orderByDesc('ngay_nhap')
@@ -84,7 +92,63 @@ Route::get('/', function () {
         ->limit(4)
         ->get();
 
-    return view('client.home', compact('latestProducts', 'bestSellingProducts'));
+    $homeCategories = collect();
+    if (Schema::hasTable('danh_mucs')) {
+        $allCats = Category::query()->where('trang_thai', true)->orderBy('ten_danh_muc')->get();
+        $childrenByParent = $allCats->groupBy('danh_muc_cha_id');
+        $countsByCat = [];
+        $imagesByCat = [];
+
+        if (Schema::hasTable('san_phams')) {
+            $countsByCat = DB::table('san_phams')
+                ->where('trang_thai', true)
+                ->whereNotNull('danh_muc_id')
+                ->groupBy('danh_muc_id')
+                ->selectRaw('danh_muc_id, COUNT(*) as aggregate')
+                ->pluck('aggregate', 'danh_muc_id')
+                ->map(fn ($count): int => (int) $count)
+                ->all();
+
+            $productImgs = DB::table('san_phams')
+                ->where('trang_thai', true)
+                ->whereNotNull('danh_muc_id')
+                ->whereNotNull('hinh_anh')
+                ->where('hinh_anh', '!=', '')
+                ->orderByDesc('noi_bat')
+                ->orderByDesc('id')
+                ->get(['danh_muc_id', 'hinh_anh']);
+
+            foreach ($productImgs as $row) {
+                $cid = (int) $row->danh_muc_id;
+                if (! isset($imagesByCat[$cid])) {
+                    $imagesByCat[$cid] = (string) $row->hinh_anh;
+                }
+            }
+        }
+
+        $homeCategories = $allCats
+            ->filter(fn (Category $cat): bool => $cat->danh_muc_cha_id === null)
+            ->values()
+            ->map(function (Category $cat) use ($childrenByParent, $countsByCat, $imagesByCat): Category {
+                $children = $childrenByParent->get($cat->id, collect())->values();
+                $ids = array_merge([(int) $cat->id], $children->pluck('id')->map(fn ($id): int => (int) $id)->all());
+                $total = 0;
+                $cover = null;
+                foreach ($ids as $id) {
+                    $total += $countsByCat[$id] ?? 0;
+                    if ($cover === null && isset($imagesByCat[$id])) {
+                        $cover = $imagesByCat[$id];
+                    }
+                }
+                $cat->setRelation('children', $children);
+                $cat->setAttribute('total_products_count', $total);
+                $cat->setAttribute('cover_image', $cover);
+
+                return $cat;
+            });
+    }
+
+    return view('client.home', compact('banners', 'homeCategories', 'latestProducts', 'bestSellingProducts'));
 })->name('home');
 
 // Trang liên hệ AOVU Shop

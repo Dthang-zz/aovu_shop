@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Banner;
 use App\Models\ChucVu;
 use App\Models\LoyaltyReward;
 use App\Models\Order;
@@ -147,6 +148,37 @@ class ClientExtensionsTest extends TestCase
             'phan_qua_id' => $reward->id,
         ]);
         $this->assertDatabaseCount('vouchers', 1);
+    }
+
+    public function test_homepage_renders_active_banners_in_order_and_safe_fallback_when_empty(): void
+    {
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertDontSee('aovu-fashion-hero.png');
+
+        Banner::create([
+            'title' => 'Banner Ẩn',
+            'image_path' => 'banners/hidden.jpg',
+            'sort_order' => 0,
+            'is_active' => false,
+        ]);
+        Banner::create([
+            'title' => 'Bộ sưu tập Thứ Hai',
+            'image_path' => 'banners/second.jpg',
+            'sort_order' => 2,
+            'is_active' => true,
+        ]);
+        Banner::create([
+            'title' => 'Bộ sưu tập Đầu Tiên',
+            'image_path' => 'banners/first.jpg',
+            'sort_order' => 1,
+            'is_active' => true,
+        ]);
+
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSeeInOrder(['Bộ sưu tập Đầu Tiên', 'Bộ sưu tập Thứ Hai'])
+            ->assertDontSee('Banner Ẩn');
     }
 
     private function createCustomer(string $email): TaiKhoan

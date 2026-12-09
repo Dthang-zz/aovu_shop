@@ -42,7 +42,7 @@ class AppServiceProvider extends ServiceProvider
             ]);
         });
 
-        View::composer('layouts.storefront', function ($view): void {
+        View::composer(['layouts.storefront', 'layouts.client'], function ($view): void {
             $navCategories = collect();
 
             if (Schema::hasTable('danh_mucs')) {
