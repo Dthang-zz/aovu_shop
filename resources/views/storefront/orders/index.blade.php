@@ -68,9 +68,81 @@
             padding: 54px 24px;
             text-align: center;
         }
+        .order-stepper {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+            margin-bottom: 16px;
+            padding: 12px;
+            border-radius: 10px;
+            background: #f8fafc;
+            border: 1px solid #eef2f7;
+        }
+        .order-step {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12px;
+            color: #94a3b8;
+            font-weight: 600;
+        }
+        .order-step-dot {
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            border: 2px solid #cbd5e1;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+            flex-shrink: 0;
+            background: #fff;
+        }
+        .order-step.is-done {
+            color: #15803d;
+        }
+        .order-step.is-done .order-step-dot {
+            border-color: #16a34a;
+            background: #16a34a;
+            color: #fff;
+        }
+        .order-step.is-current {
+            color: #164de0;
+        }
+        .order-step.is-current .order-step-dot {
+            border-color: #164de0;
+            background: #eef3ff;
+            color: #164de0;
+        }
+        .order-items-list {
+            border: 1px solid #eef2f7;
+            border-radius: 12px;
+            overflow: hidden;
+            margin-bottom: 14px;
+        }
+        .order-item-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px 14px;
+            border-bottom: 1px solid #f1f5f9;
+            background: #fff;
+        }
+        .order-item-row:last-child {
+            border-bottom: 0;
+        }
+        .order-item-thumb {
+            width: 54px;
+            height: 64px;
+            border-radius: 8px;
+            object-fit: cover;
+            background: #f3f5fa;
+            flex-shrink: 0;
+        }
         @media (max-width: 575.98px) {
             .order-card { padding: 16px; }
             .order-filter-pill { padding: 7px 12px; font-size: 12px; }
+            .order-stepper { grid-template-columns: repeat(2, 1fr); }
         }
     </style>
 @endpush
@@ -133,16 +205,72 @@
                     </div>
                 </div>
 
+                @php
+                    $progressStep = (int) ($order->progress_step ?? 0);
+                    $steps = [
+                        1 => 'Chờ xác nhận',
+                        2 => 'Đang xử lý',
+                        3 => 'Đang giao hàng',
+                        4 => 'Hoàn thành',
+                    ];
+                @endphp
+
+                @if ($progressStep > 0)
+                    <div class="order-stepper" aria-label="Tiến độ đơn hàng">
+                        @foreach ($steps as $stepIndex => $stepLabel)
+                            <div class="order-step {{ $progressStep > $stepIndex ? 'is-done' : ($progressStep === $stepIndex ? 'is-current' : '') }}">
+                                <span class="order-step-dot">
+                                    @if ($progressStep >= $stepIndex)
+                                        ✓
+                                    @else
+                                        {{ $stepIndex }}
+                                    @endif
+                                </span>
+                                <span>{{ $stepLabel }}</span>
+                            </div>
+                        @endforeach
+                    </div>
+                @else
+                    <div class="alert alert-light border py-2 px-3 small text-danger mb-3">
+                        <i class="fas fa-times-circle mr-1"></i>Đơn hàng này đã bị hủy.
+                    </div>
+                @endif
+
+                @if (!empty($order->items) && $order->items->isNotEmpty())
+                    <div class="order-items-list">
+                        @foreach ($order->items as $item)
+                            <div class="order-item-row">
+                                @if (!empty($item->image_url))
+                                    <img src="{{ $item->image_url }}" alt="{{ $item->display_name }}" class="order-item-thumb">
+                                @else
+                                    <div class="order-item-thumb d-flex align-items-center justify-content-center text-muted small">AOVU</div>
+                                @endif
+                                <div class="flex-grow-1 min-w-0">
+                                    @if ($item->product_exists && $item->product_is_active && $item->product_id)
+                                        <a href="{{ route('shop.products.show', $item->product_id) }}" class="font-weight-bold text-dark d-block text-truncate">
+                                            {{ $item->display_name }}
+                                        </a>
+                                    @else
+                                        <strong class="text-dark d-block text-truncate">{{ $item->display_name }}</strong>
+                                    @endif
+                                    <div class="small text-muted">
+                                        @if (!empty($item->variant_label))
+                                            <span>Phân loại: {{ $item->variant_label }}</span> ·
+                                        @endif
+                                        <span>Số lượng: <strong>x{{ (int) $item->so_luong }}</strong></span>
+                                        · <span>Đơn giá: {{ number_format((float) $item->don_gia, 0, ',', '.') }} ₫</span>
+                                    </div>
+                                </div>
+                                <div class="text-right font-weight-bold text-dark small text-nowrap">
+                                    {{ number_format((int) $item->line_total, 0, ',', '.') }} ₫
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+
                 <div class="d-flex flex-wrap justify-content-between align-items-center">
                     <div class="text-muted small pr-sm-3 mb-2 mb-sm-0">
-                        @if (!empty($order->first_product_name))
-                            <div class="text-dark font-weight-bold mb-1">
-                                {{ $order->first_product_name }}
-                                @if ((int) ($order->item_lines_count ?? 0) > 1)
-                                    <span class="text-muted font-weight-normal">và {{ (int) $order->item_lines_count - 1 }} sản phẩm khác</span>
-                                @endif
-                            </div>
-                        @endif
                         <div>
                             Người nhận: <strong>{{ $order->ten_nguoi_nhan ?: 'Khách hàng' }}</strong>
                             @if (!empty($order->total_quantity))

@@ -36,7 +36,7 @@
 
         $formatMoney = fn($amount) => number_format((int) $amount, 0, ',', '.') . '₫';
 
-        $selectedPaymentMethod = old('phuong_thuc_thanh_toan_id', optional($paymentMethods->first())->id);
+        $selectedPaymentMethod = old('phuong_thuc_thanh_toan_id', $defaultPaymentMethodId ?? optional($paymentMethods->first())->id);
     @endphp
 
     <style>
@@ -575,7 +575,7 @@
                                 @if ($ghnConfigured)
                                     Chọn đầy đủ Tỉnh/Quận/Phường để tính phí giao hàng thực tế qua GHN.
                                 @else
-                                    Hiện đang áp dụng biểu phí tiêu chuẩn (chưa kích hoạt kết nối GHN trực tiếp).
+                                    Chọn Tỉnh/Thành, Quận/Huyện, Phường/Xã giao hàng (áp dụng biểu phí tiêu chuẩn 30.000₫, miễn phí đơn từ 499.000₫).
                                 @endif
                             </div>
                         </div>
@@ -635,6 +635,8 @@
                                     'chuyển khoản',
                                     'ngân hàng',
                                     'bank transfer',
+                                    'vnpay',
+                                    'qr',
                                 ]);
                             @endphp
                             <label class="checkout-payment-option">
@@ -647,7 +649,7 @@
                                 <span>
                                     <strong>{{ $method->ten_phuong_thuc }}</strong>
                                     <small>
-                                        {{ $method->mo_ta ?: 'Thanh toán theo phương thức đã chọn.' }}
+                                        {{ ($method->mo_ta ?? null) ?: ($isBankTransferMethod ? 'Quét mã VietQR / chuyển khoản nhanh 24/7 để thanh toán.' : 'Thanh toán tiền mặt khi nhận hàng.') }}
                                     </small>
                                 </span>
                             </label>
@@ -657,6 +659,38 @@
                                 Vui lòng liên hệ cửa hàng.
                             </div>
                         @endforelse
+
+                        @php
+                            $qrPreviewUrl = !empty($bankTransfer['qr_image'])
+                                ? asset(ltrim((string) $bankTransfer['qr_image'], '/'))
+                                : null;
+                        @endphp
+                        <div id="checkout-bank-transfer-hint" class="checkout-bank-hint" style="display:none;">
+                            <div class="checkout-bank-hint-title">Quét mã QR để thanh toán nhanh (VietQR / Napas 247)</div>
+                            <div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:10px;">
+                                @if ($qrPreviewUrl)
+                                    <img src="{{ $qrPreviewUrl }}" alt="Mã QR thanh toán AOVU Shop"
+                                        style="width:170px;max-width:100%;border-radius:10px;border:1px solid #dbeafe;background:#fff;">
+                                @endif
+                                <div style="flex:1;min-width:200px;">
+                                    <div class="checkout-bank-hint-row">
+                                        <span>Ngân hàng</span>
+                                        <strong>{{ $bankTransfer['bank_name'] ?? 'MB Bank' }}</strong>
+                                    </div>
+                                    <div class="checkout-bank-hint-row">
+                                        <span>Chủ tài khoản</span>
+                                        <strong>{{ $bankTransfer['account_name'] ?? 'NGUYEN DUC THANH' }}</strong>
+                                    </div>
+                                    <div class="checkout-bank-hint-row">
+                                        <span>Số tài khoản</span>
+                                        <strong>{{ $bankTransfer['account_number'] ?? '0975204582' }}</strong>
+                                    </div>
+                                    <p class="checkout-bank-hint-note">
+                                        Sau khi bấm <strong>XÁC NHẬN ĐẶT HÀNG</strong>, hệ thống sẽ tạo đơn và hiển thị mã đơn hàng cùng nội dung chuyển khoản chi tiết.
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
 
                         @error('phuong_thuc_thanh_toan_id')
                             <div class="checkout-error">{{ $message }}</div>
@@ -926,8 +960,8 @@
             const provinceSelect = document.getElementById('to_province_id');
             const districtSelect = document.getElementById('to_district_id');
             const wardSelect = document.getElementById('to_ward_code');
-            const previewShippingUrl = @json(route('shop.checkout.shipping-fee'));
-            const ghnLocationsUrl = @json(route('shop.checkout.ghn-locations'));
+            const previewShippingUrl = @json(route('shop.checkout.shipping-fee', [], false));
+            const ghnLocationsUrl = @json(route('shop.checkout.ghn-locations', [], false));
 
             if (!applyButton || !removeButton || !voucherInput || !applyForm || !removeForm || !applyInput) return;
 

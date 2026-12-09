@@ -131,7 +131,22 @@ class CustomerOrderService
             ->paginate($perPage)
             ->withQueryString();
 
-        $paginator->getCollection()->transform(fn (object $order): object => $this->decorateOrder($order));
+        $orderIds = $paginator->getCollection()->pluck('id')->map(fn ($id): int => (int) $id)->all();
+        $itemsByOrderId = $this->loadItemsGroupedByOrders($orderIds);
+
+        $paginator->getCollection()->transform(function (object $order) use ($itemsByOrderId): object {
+            $order = $this->decorateOrder($order);
+            $order->items = $itemsByOrderId->get((int) $order->id, collect());
+            $order->progress_step = match ((int) $order->trang_thai) {
+                Order::STATUS_PENDING => 1,
+                Order::STATUS_PROCESSING => 2,
+                Order::STATUS_SHIPPING => 3,
+                Order::STATUS_COMPLETED => 4,
+                default => 0,
+            };
+
+            return $order;
+        });
 
         return [
             'orders' => $paginator,
@@ -139,6 +154,85 @@ class CustomerOrderService
             'raw_status' => trim((string) $rawStatus),
             'tab_counts' => $this->countOrdersByTab($accountId),
         ];
+    }
+
+    /**
+     * Nạp toàn bộ chi tiết sản phẩm của nhiều đơn hàng trong 1 lượt truy vấn (tránh N+1).
+     *
+     * @param  array<int, int>  $orderIds
+     * @return Collection<int, Collection<int, object>>
+     */
+    private function loadItemsGroupedByOrders(array $orderIds): Collection
+    {
+        if ($orderIds === [] || ! Schema::hasTable('chi_tiet_don_hangs')) {
+            return collect();
+        }
+
+        $items = DB::table('chi_tiet_don_hangs')
+            ->whereIn('don_hang_id', $orderIds)
+            ->orderBy('id')
+            ->get();
+
+        if ($items->isEmpty()) {
+            return collect();
+        }
+
+        $hasProductCol = Schema::hasColumn('chi_tiet_don_hangs', 'san_pham_id');
+        $hasVariantCol = Schema::hasColumn('chi_tiet_don_hangs', 'product_variant_id');
+
+        $productIds = $hasProductCol
+            ? $items->pluck('san_pham_id')->filter()->map(fn ($id): int => (int) $id)->unique()->values()
+            : collect();
+        $variantIds = $hasVariantCol
+            ? $items->pluck('product_variant_id')->filter()->map(fn ($id): int => (int) $id)->unique()->values()
+            : collect();
+
+        $products = ($productIds->isNotEmpty() && Schema::hasTable('san_phams'))
+            ? DB::table('san_phams')->whereIn('id', $productIds)->get()->keyBy('id')
+            : collect();
+
+        $galleryFallbacks = collect();
+        if ($productIds->isNotEmpty() && Schema::hasTable('hinh_anh_san_phams')) {
+            $galleryFallbacks = DB::table('hinh_anh_san_phams')
+                ->whereIn('san_pham_id', $productIds)
+                ->orderBy('thu_tu')
+                ->orderBy('id')
+                ->get()
+                ->groupBy('san_pham_id')
+                ->map(fn (Collection $rows): ?string => $rows->first()?->link_hinh_anh);
+        }
+
+        $variants = ($variantIds->isNotEmpty() && Schema::hasTable('product_variants'))
+            ? DB::table('product_variants')->whereIn('id', $variantIds)->get()->keyBy('id')
+            : collect();
+
+        return $items
+            ->map(function (object $item) use ($hasProductCol, $hasVariantCol, $products, $galleryFallbacks, $variants): object {
+                $productId = $hasProductCol && ! empty($item->san_pham_id) ? (int) $item->san_pham_id : null;
+                $variantId = $hasVariantCol && ! empty($item->product_variant_id) ? (int) $item->product_variant_id : null;
+
+                $product = $productId ? $products->get($productId) : null;
+                $variant = $variantId ? $variants->get($variantId) : null;
+
+                [$parsedName, $parsedVariant] = $this->splitSnapshotNameAndVariant(
+                    (string) ($item->ten_san_pham ?? ''),
+                    $product?->ten_san_pham
+                );
+
+                $variantLabel = $this->resolveVariantLabel($variant) ?: $parsedVariant;
+                $imagePath = $product?->hinh_anh ?: ($productId ? $galleryFallbacks->get($productId) : null);
+
+                $item->product_id = $productId;
+                $item->product_exists = $product !== null;
+                $item->product_is_active = $product !== null && (bool) ($product->trang_thai ?? true);
+                $item->display_name = $parsedName !== '' ? $parsedName : ($product?->ten_san_pham ?? 'Sản phẩm');
+                $item->variant_label = $variantLabel;
+                $item->image_url = $this->resolveImageUrl($imagePath);
+                $item->line_total = (int) round((float) ($item->thanh_tien ?? ((float) ($item->don_gia ?? 0) * (int) ($item->so_luong ?? 0))));
+
+                return $item;
+            })
+            ->groupBy(fn (object $item): int => (int) $item->don_hang_id);
     }
 
     /**

@@ -694,7 +694,7 @@
                     <div class="aovu-account-menu">
                         <a href="{{ route('account.profile') }}">Tài khoản của tôi</a>
                         @if(Route::has('account.orders.index'))
-                            <a href="{{ route('account.orders.index') }}">Lịch sử đơn hàng</a>
+                            <a href="{{ route('account.orders.index') }}">Trạng thái &amp; Lịch sử đơn hàng</a>
                         @endif
                         @if(Route::has('loyalty.index'))
                             <a href="{{ route('loyalty.index') }}">Tích điểm đổi quà</a>

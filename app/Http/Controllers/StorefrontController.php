@@ -864,11 +864,20 @@ class StorefrontController extends Controller
             ->get();
 
         $ghnConfigured = $ghnShipping->isConfigured();
-        $ghnProvinces = $ghnConfigured ? $ghnShipping->getProvinces() : [];
+        $ghnProvinces = $ghnShipping->getProvinces();
         $selectedProvinceId = (int) ($shippingDestination['to_province_id'] ?? 0);
         $selectedDistrictId = (int) ($shippingDestination['to_district_id'] ?? 0);
-        $ghnDistricts = ($ghnConfigured && $selectedProvinceId > 0) ? $ghnShipping->getDistricts($selectedProvinceId) : [];
-        $ghnWards = ($ghnConfigured && $selectedDistrictId > 0) ? $ghnShipping->getWards($selectedDistrictId) : [];
+        $ghnDistricts = $selectedProvinceId > 0 ? $ghnShipping->getDistricts($selectedProvinceId) : [];
+        $ghnWards = $selectedDistrictId > 0 ? $ghnShipping->getWards($selectedDistrictId) : [];
+
+        $vnPayConfigured = app(VnPayService::class)->isConfigured();
+        $defaultPaymentMethod = $paymentMethods->first(function (object $method) use ($vnPayConfigured): bool {
+            $nameLower = Str::lower((string) ($method->ten_phuong_thuc ?? ''));
+            $isVnPay = Str::upper(trim((string) ($method->ma_phuong_thuc ?? ''))) === 'VNPAY'
+                || Str::contains($nameLower, 'vnpay');
+
+            return ! $isVnPay || $vnPayConfigured;
+        }) ?? $paymentMethods->first();
 
         return view('storefront.checkout', [
             'quote' => $quote,
@@ -876,6 +885,8 @@ class StorefrontController extends Controller
             'savedAddresses' => $savedAddresses,
             'selectedSavedAddress' => $selectedSavedAddress,
             'paymentMethods' => $paymentMethods,
+            'defaultPaymentMethodId' => $defaultPaymentMethod?->id,
+            'vnPayConfigured' => $vnPayConfigured,
             'voucherCode' => $voucherCode,
             'bankTransfer' => config('aovu_payment.bank_transfer'),
             'shippingDestination' => $shippingDestination,
@@ -1302,12 +1313,7 @@ class StorefrontController extends Controller
         $paymentMethodCode = Str::upper(trim((string) ($paymentMethod->ma_phuong_thuc ?? '')));
         $paymentMethodName = Str::lower((string) ($paymentMethod->ten_phuong_thuc ?? ''));
         $isVnPay = $paymentMethodCode === 'VNPAY' || Str::contains($paymentMethodName, 'vnpay');
-
-        if ($isVnPay && ! $vnPayService->isConfigured()) {
-            throw ValidationException::withMessages([
-                'phuong_thuc_thanh_toan_id' => 'Cổng thanh toán VNPay hiện chưa được cấu hình.',
-            ]);
-        }
+        $useVnPayGateway = $isVnPay && $vnPayService->isConfigured();
 
         $cart = $cartService->getCart();
 
@@ -1336,7 +1342,7 @@ class StorefrontController extends Controller
         Session::forget('checkout_voucher_code');
         Session::forget('checkout_shipping_address');
 
-        if ($isVnPay) {
+        if ($useVnPayGateway) {
             Session::put('pending_vnpay_order_code', $confirmation['order_code']);
 
             $paymentUrl = $vnPayService->createPaymentUrl(
@@ -1348,29 +1354,35 @@ class StorefrontController extends Controller
             return redirect()->away($paymentUrl);
         }
 
-        // Nếu khách chọn chuyển khoản, tạo QR VietQR theo đúng mã đơn và số tiền.
-        $isBankTransfer = Str::contains($paymentMethodName, [
+        // Nếu khách chọn chuyển khoản hoặc VNPay (chế độ quét mã QR trực tiếp), hiển thị trang QR thanh toán.
+        $isBankTransfer = $isVnPay || Str::contains($paymentMethodName, [
             'chuyển khoản',
             'ngân hàng',
             'bank transfer',
+            'qr',
         ]);
 
         if ($isBankTransfer) {
             $bank = config('aovu_payment.bank_transfer');
             $transferContent = 'AOVU '.$confirmation['order_code'];
+            $localQrImage = trim((string) ($bank['qr_image'] ?? ''));
 
-            $qrUrl = 'https://img.vietqr.io/image/'
-                .rawurlencode((string) $bank['bank_bin'])
-                .'-'
-                .rawurlencode((string) $bank['account_number'])
-                .'-'
-                .rawurlencode((string) ($bank['qr_template'] ?? 'compact2'))
-                .'.svg?'
-                .http_build_query([
-                    'amount' => (int) $confirmation['total'],
-                    'addInfo' => $transferContent,
-                    'accountName' => $bank['account_name'],
-                ], '', '&', PHP_QUERY_RFC3986);
+            if ($localQrImage !== '' && file_exists(public_path(ltrim($localQrImage, '/')))) {
+                $qrUrl = asset(ltrim($localQrImage, '/'));
+            } else {
+                $qrUrl = 'https://img.vietqr.io/image/'
+                    .rawurlencode((string) $bank['bank_bin'])
+                    .'-'
+                    .rawurlencode((string) $bank['account_number'])
+                    .'-'
+                    .rawurlencode((string) ($bank['qr_template'] ?? 'compact2'))
+                    .'.svg?'
+                    .http_build_query([
+                        'amount' => (int) $confirmation['total'],
+                        'addInfo' => $transferContent,
+                        'accountName' => $bank['account_name'],
+                    ], '', '&', PHP_QUERY_RFC3986);
+            }
 
             $confirmation['bank_transfer'] = [
                 'bank_name' => $bank['bank_name'],
