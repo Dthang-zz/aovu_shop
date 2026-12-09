@@ -109,10 +109,11 @@
             align-items: center;
             justify-content: center;
             min-height: 40px;
-            padding: 0 17px;
+            padding: 0 14px;
             border-radius: 999px;
             font-size: 12px;
             letter-spacing: -.02em;
+            white-space: nowrap;
             transition: .2s
         }
 
@@ -135,13 +136,14 @@
             align-items: center;
             gap: 5px;
             min-height: 40px;
-            padding: 0 17px;
+            padding: 0 15px;
             border: 0;
             border-radius: 999px;
             background: transparent;
             color: inherit;
             font-size: 12px;
             letter-spacing: -.02em;
+            white-space: nowrap;
             transition: .2s;
         }
 
@@ -213,20 +215,88 @@
             display: flex;
             align-items: center;
             justify-self: end;
-            gap: 9px
+            gap: 8px;
+            flex-shrink: 0;
         }
 
         .aovu-action {
-            min-height: 40px;
+            min-height: 38px;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            padding: 0 16px;
+            gap: 6px;
+            padding: 0 14px;
             border: 1px solid rgba(255, 255, 255, .75);
             border-radius: 999px;
             font-size: 11px;
-            letter-spacing: .04em;
-            transition: .2s
+            font-weight: 600;
+            letter-spacing: .03em;
+            white-space: nowrap;
+            background: transparent;
+            color: inherit;
+            transition: .2s;
+        }
+
+        .aovu-account-dropdown {
+            position: relative;
+        }
+
+        .aovu-account-menu {
+            display: none;
+            position: absolute;
+            right: 0;
+            top: calc(100% + 8px);
+            min-width: 220px;
+            padding: 8px;
+            border-radius: 14px;
+            background: #fff;
+            color: var(--ink);
+            border: 1px solid #e6ebf4;
+            box-shadow: 0 18px 40px rgba(13, 27, 62, .18);
+            z-index: 1200;
+        }
+
+        .aovu-account-dropdown:hover .aovu-account-menu,
+        .aovu-account-dropdown:focus-within .aovu-account-menu {
+            display: block;
+        }
+
+        .aovu-account-menu a,
+        .aovu-account-menu button {
+            display: flex;
+            align-items: center;
+            width: 100%;
+            min-height: 36px;
+            padding: 6px 12px;
+            border: 0;
+            border-radius: 9px;
+            background: transparent;
+            font-size: 12px;
+            font-weight: 600;
+            color: #1c263b;
+            text-align: left;
+            white-space: nowrap;
+        }
+
+        .aovu-account-menu a:hover,
+        .aovu-account-menu button:hover {
+            background: #f2f5fc;
+            color: #164de0;
+        }
+
+        .aovu-account-menu .aovu-menu-divider {
+            height: 1px;
+            background: #edf0f5;
+            margin: 6px 4px;
+        }
+
+        .aovu-account-menu .aovu-menu-logout {
+            color: #b42332;
+        }
+
+        .aovu-account-menu .aovu-menu-logout:hover {
+            background: #fff1f2;
+            color: #b42332;
         }
 
         .aovu-action:hover {
@@ -616,18 +686,32 @@
             <a href="{{ url('/lien-he') }}">LIÊN HỆ</a>
         </nav>
         <div class="aovu-actions">
-            <a class="aovu-action" href="{{ Route::has('wishlist.index') ? route('wishlist.index') : '#' }}">YÊU THÍCH</a>
+            <a class="aovu-action" href="{{ Route::has('wishlist.index') ? route('wishlist.index') : '#' }}" title="Sản phẩm yêu thích">♡ YÊU THÍCH</a>
             @auth
-                <a class="aovu-action" style="text-transform:uppercase" href="{{ Route::has('account.orders.index') ? route('account.orders.index') : '#' }}">Lịch sử đơn hàng</a>
-                <a class="aovu-action" href="{{ Route::has('loyalty.index') ? route('loyalty.index') : '#' }}">TÍCH ĐIỂM</a>
-                <a class="aovu-action account" href="{{ route('account.profile') }}">TÀI KHOẢN</a>
-                @if(auth()->user()->isAdmin())
-                    <a class="aovu-action aovu-admin-link" href="{{ route('admin.dashboard') }}">QUẢN TRỊ</a>
-                @endif
-                <form class="aovu-logout-form" method="POST" action="{{ route('logout') }}">
-                    @csrf
-                    <button class="aovu-action aovu-logout-button" type="submit">ĐĂNG XUẤT</button>
-                </form>
+                <div class="aovu-account-dropdown">
+                    <button type="button" class="aovu-action account">TÀI KHOẢN ▾</button>
+                    <div class="aovu-account-menu">
+                        <a href="{{ route('account.profile') }}">Tài khoản của tôi</a>
+                        @if(Route::has('account.orders.index'))
+                            <a href="{{ route('account.orders.index') }}">Lịch sử đơn hàng</a>
+                        @endif
+                        @if(Route::has('loyalty.index'))
+                            <a href="{{ route('loyalty.index') }}">Tích điểm đổi quà</a>
+                        @endif
+                        @if(Route::has('account.addresses.index'))
+                            <a href="{{ route('account.addresses.index') }}">Sổ địa chỉ</a>
+                        @endif
+                        @if(auth()->user()->isAdmin())
+                            <div class="aovu-menu-divider"></div>
+                            <a href="{{ route('admin.dashboard') }}">Trang quản trị</a>
+                        @endif
+                        <div class="aovu-menu-divider"></div>
+                        <form method="POST" action="{{ route('logout') }}" style="margin:0">
+                            @csrf
+                            <button type="submit" class="aovu-menu-logout">Đăng xuất</button>
+                        </form>
+                    </div>
+                </div>
             @else
                 <a class="aovu-action account" href="{{ route('login') }}">ĐĂNG NHẬP</a>
                 <a class="aovu-action aovu-register-link" href="{{ route('register') }}">ĐĂNG KÝ</a>
