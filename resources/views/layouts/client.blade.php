@@ -30,11 +30,15 @@
         }
 
         html {
-            scroll-behavior: smooth
+            scroll-behavior: smooth;
+            max-width: 100%;
+            overflow-x: hidden
         }
 
         body {
             margin: 0;
+            max-width: 100%;
+            overflow-x: hidden;
             background: #fff;
             color: var(--ink);
             font-family: Archivo, sans-serif;
@@ -155,6 +159,30 @@
             background: rgba(255, 255, 255, .16)
         }
 
+        .aovu-cart-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 20px;
+            height: 20px;
+            padding: 0 6px;
+            margin-left: 6px;
+            border-radius: 999px;
+            background: #fff;
+            color: var(--blue);
+            font-size: 11px;
+            font-weight: 700;
+            line-height: 1;
+        }
+
+        .aovu-cart-badge.is-empty {
+            display: none;
+        }
+
+        .collapse:not(.show) {
+            display: none;
+        }
+
         .aovu-menu-button {
             display: none;
             width: 42px;
@@ -189,7 +217,10 @@
         }
 
         .aovu-main {
-            min-height: 55vh
+            min-height: 55vh;
+            width: 100%;
+            max-width: 100%;
+            overflow-x: hidden
         }
 
         .aovu-page-intro {
@@ -489,6 +520,7 @@
 </head>
 
 <body>
+    @php $headerCartCount = (int) ($cartCount ?? 0); @endphp
     <header class="aovu-header">
         <a class="aovu-brand" href="{{ route('home') }}" aria-label="AOVU trang chủ">
             <svg class="aovu-brand-mark" viewBox="0 0 40 30" fill="none" aria-hidden="true">
@@ -511,7 +543,7 @@
             @endauth
             <a class="aovu-action account"
                 href="{{ auth()->check() ? route('account.profile') : route('login') }}">{{ auth()->check() ? 'TÀI KHOẢN' : 'ĐĂNG NHẬP' }}</a>
-            <a class="aovu-action aovu-cart" href="{{ route('shop.cart') }}">GIỎ HÀNG</a>
+            <a class="aovu-action aovu-cart" href="{{ route('shop.cart') }}">GIỎ HÀNG<span id="header-cart-count" data-cart-count class="aovu-cart-badge{{ $headerCartCount > 0 ? '' : ' is-empty' }}">{{ $headerCartCount }}</span></a>
             <button class="aovu-menu-button" type="button" aria-label="Mở menu" aria-expanded="false"
                 aria-controls="aovuMobileNav">
                 <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -529,7 +561,7 @@
             @auth
                 <a href="{{ route('account.orders.index') }}">Lịch sử đơn hàng</a>
             @endauth
-            <a href="{{ route('shop.cart') }}">GIỎ HÀNG</a>
+            <a href="{{ route('shop.cart') }}">GIỎ HÀNG<span data-cart-count class="aovu-cart-badge{{ $headerCartCount > 0 ? '' : ' is-empty' }}">{{ $headerCartCount }}</span></a>
         </nav>
     </header>
 
@@ -600,6 +632,29 @@
             } else {
                 revealItems.forEach(item => item.classList.add('is-visible'))
             }
+
+            document.addEventListener('click', function(event) {
+                const trigger = event.target.closest('[data-toggle="collapse"]');
+                if (!trigger) return;
+
+                const selector = trigger.getAttribute('data-target') || trigger.getAttribute('href');
+                if (!selector || !selector.startsWith('#')) return;
+
+                const target = document.querySelector(selector);
+                if (!target) return;
+
+                if (trigger.tagName === 'A') {
+                    event.preventDefault();
+                }
+
+                const isOpen = target.classList.toggle('show');
+                document.querySelectorAll('[data-toggle="collapse"]').forEach((el) => {
+                    const elSelector = el.getAttribute('data-target') || el.getAttribute('href');
+                    if (elSelector === selector) {
+                        el.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+                    }
+                });
+            });
         });
     </script>
     @stack('scripts')

@@ -42,6 +42,56 @@
 
         .cart-recommend-section {
             margin-top: 3rem;
+            overflow-x: hidden;
+        }
+
+        #cart-filled-card,
+        #cart-empty-card {
+            width: 100%;
+            min-width: 0;
+            max-width: 100%;
+            overflow: hidden;
+        }
+
+        #cart-filled-card .table-responsive {
+            display: block;
+            width: 100%;
+            min-width: 0;
+            max-width: 100%;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        @media (max-width: 767.98px) {
+            .cart-item-thumb {
+                width: 48px;
+                height: 60px;
+            }
+
+            #cart-filled-card .table th,
+            #cart-filled-card .table td {
+                padding: 0.5rem 0.45rem;
+                font-size: 0.875rem;
+            }
+
+            #cart-filled-card .cart-quantity-input {
+                width: 54px !important;
+            }
+
+            #cart-filled-card .card-footer {
+                flex-direction: column;
+                align-items: stretch !important;
+                gap: 12px;
+            }
+
+            #cart-filled-card .card-footer .text-right {
+                text-align: left !important;
+                width: 100%;
+            }
+
+            #cart-checkout-btn {
+                width: 100%;
+            }
         }
     </style>
 @endpush
@@ -386,10 +436,13 @@
             };
 
             const updateHeaderBadge = (count) => {
-                if (!headerBadge || typeof count === 'undefined') return;
+                if (typeof count === 'undefined') return;
                 const value = Number(count || 0);
-                headerBadge.textContent = String(value);
-                headerBadge.classList.toggle('d-none', value <= 0);
+                document.querySelectorAll('[data-cart-count], #header-cart-count').forEach((badge) => {
+                    badge.textContent = String(value);
+                    badge.classList.toggle('d-none', value <= 0);
+                    badge.classList.toggle('is-empty', value <= 0);
+                });
             };
 
             const updateSummary = (data) => {

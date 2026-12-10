@@ -237,6 +237,23 @@ class StorefrontCheckoutTest extends TestCase
         $this->assertDatabaseCount('don_hangs', 0);
     }
 
+    public function test_checkout_rejects_invalid_vietnam_phone_number(): void
+    {
+        $product = $this->createProduct('STORE-BAD-PHONE');
+
+        foreach (['abc', '123', '84901234567'] as $invalidPhone) {
+            $payload = $this->checkoutPayload('badphone@example.test');
+            $payload['sdt_nguoi_nhan'] = $invalidPhone;
+
+            $this->withSession(['storefront_cart' => [
+                'product-'.$product->id => ['product_id' => $product->id, 'quantity' => 1],
+            ]])->post(route('shop.checkout.store'), $payload)
+                ->assertSessionHasErrors('sdt_nguoi_nhan');
+        }
+
+        $this->assertDatabaseCount('don_hangs', 0);
+    }
+
     /**
      * @return array<string, mixed>
      */

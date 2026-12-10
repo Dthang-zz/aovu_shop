@@ -118,7 +118,7 @@ class AccountAddressController extends Controller
     {
         return $request->validate([
             'ten_nguoi_nhan' => ['required', 'string', 'max:100'],
-            'sdt_nguoi_nhan' => ['required', 'string', 'max:15'],
+            'sdt_nguoi_nhan' => ['required', 'string', 'max:15', 'regex:/^(0|\+84)[0-9]{8,10}$/'],
             'dia_chi_chi_tiet' => ['required', 'string', 'max:255'],
             'tinh_thanh' => ['nullable', 'string', 'max:100'],
             'quan_huyen' => ['nullable', 'string', 'max:100'],
@@ -133,6 +133,7 @@ class AccountAddressController extends Controller
             'ten_nguoi_nhan.max' => 'Tên người nhận không vượt quá 100 ký tự.',
             'sdt_nguoi_nhan.required' => 'Vui lòng nhập số điện thoại nhận hàng.',
             'sdt_nguoi_nhan.max' => 'Số điện thoại không vượt quá 15 ký tự.',
+            'sdt_nguoi_nhan.regex' => 'Số điện thoại không đúng định dạng Việt Nam (bắt đầu bằng 0 hoặc +84, gồm 9-11 chữ số).',
             'dia_chi_chi_tiet.required' => 'Vui lòng nhập địa chỉ chi tiết.',
             'dia_chi_chi_tiet.max' => 'Địa chỉ chi tiết không vượt quá 255 ký tự.',
         ]);

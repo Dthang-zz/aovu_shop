@@ -310,6 +310,23 @@ class AddressBookTest extends TestCase
         $this->assertSame(1, DiaChi::query()->where('tai_khoan_id', $account->id)->where('is_default', true)->count());
     }
 
+    public function test_address_book_rejects_invalid_vietnam_phone_number(): void
+    {
+        $account = $this->createCustomerAccount('invalid-phone@example.test', 'Khách Test', '0901112233');
+
+        foreach (['abc', '123', '84901234567'] as $invalidPhone) {
+            $this->actingAs($account)
+                ->post(route('account.addresses.store'), [
+                    'ten_nguoi_nhan' => 'Nguyễn Văn Test',
+                    'sdt_nguoi_nhan' => $invalidPhone,
+                    'dia_chi_chi_tiet' => '123 Đường Test',
+                ])
+                ->assertSessionHasErrors('sdt_nguoi_nhan');
+        }
+
+        $this->assertDatabaseCount('dia_chis', 0);
+    }
+
     private function createCustomerAccount(string $email, string $name, string $phone): TaiKhoan
     {
         $role = ChucVu::firstOrCreate(

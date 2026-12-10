@@ -44,7 +44,7 @@ class AppServiceProvider extends ServiceProvider
             ]);
         });
 
-        View::composer('layouts.storefront', function ($view): void {
+        View::composer(['layouts.storefront', 'layouts.client'], function ($view): void {
             $view->with([
                 'cartCount' => app(CartService::class)->count(),
             ]);

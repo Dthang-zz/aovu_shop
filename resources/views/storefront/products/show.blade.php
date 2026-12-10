@@ -177,10 +177,13 @@
                         throw new Error(firstError || data.message || 'Không thể thêm sản phẩm vào giỏ hàng.');
                     }
 
-                    if (headerBadge && typeof data.cart_count !== 'undefined') {
+                    if (typeof data.cart_count !== 'undefined') {
                         const count = Number(data.cart_count || 0);
-                        headerBadge.textContent = String(count);
-                        headerBadge.classList.toggle('d-none', count <= 0);
+                        document.querySelectorAll('[data-cart-count], #header-cart-count').forEach((badge) => {
+                            badge.textContent = String(count);
+                            badge.classList.toggle('d-none', count <= 0);
+                            badge.classList.toggle('is-empty', count <= 0);
+                        });
                     }
 
                     showFeedback('success', data.message || 'Đã thêm sản phẩm vào giỏ hàng.', true);
@@ -251,12 +254,12 @@
         </div>
     </section>
 
-    <div class="modal fade" id="reviewPhotoModal" tabindex="-1" role="dialog" aria-label="Ảnh đánh giá" aria-hidden="true">
+    <div class="modal fade" id="reviewPhotoModal" tabindex="-1" role="dialog" aria-label="Ảnh đánh giá" aria-hidden="true" style="background: rgba(0, 0, 0, .65);">
         <div class="modal-dialog modal-lg modal-dialog-centered" role="document">
             <div class="modal-content">
-                <div class="modal-body text-center p-2">
+                <div class="modal-body text-center p-2 position-relative">
                     <button type="button" class="close position-absolute" style="right: 12px; top: 6px; z-index: 2;" data-dismiss="modal" aria-label="Đóng"><span aria-hidden="true">&times;</span></button>
-                    <img id="reviewPhotoModalImage" src="" alt="Ảnh đánh giá phóng to" class="img-fluid">
+                    <img id="reviewPhotoModalImage" alt="Ảnh đánh giá phóng to" class="img-fluid">
                 </div>
             </div>
         </div>
@@ -265,10 +268,50 @@
 
 @push('scripts')
     <script>
-        document.querySelectorAll('.review-photo-link').forEach(function (link) {
-            link.addEventListener('click', function () {
-                document.getElementById('reviewPhotoModalImage').src = link.dataset.src;
+        (function () {
+            const modal = document.getElementById('reviewPhotoModal');
+            const modalImg = document.getElementById('reviewPhotoModalImage');
+            if (!modal || !modalImg) return;
+
+            const closeModal = function () {
+                modal.classList.remove('show');
+                modal.style.display = 'none';
+                modal.setAttribute('aria-hidden', 'true');
+                document.body.classList.remove('modal-open');
+            };
+
+            const openModal = function (src) {
+                modalImg.src = src;
+                modal.style.display = 'block';
+                modal.classList.add('show');
+                modal.setAttribute('aria-hidden', 'false');
+                document.body.classList.add('modal-open');
+            };
+
+            document.querySelectorAll('.review-photo-link').forEach(function (link) {
+                link.addEventListener('click', function (event) {
+                    event.preventDefault();
+                    if (link.dataset.src) {
+                        openModal(link.dataset.src);
+                    }
+                });
             });
-        });
+
+            modal.querySelectorAll('[data-dismiss="modal"]').forEach(function (btn) {
+                btn.addEventListener('click', closeModal);
+            });
+
+            modal.addEventListener('click', function (event) {
+                if (event.target === modal) {
+                    closeModal();
+                }
+            });
+
+            document.addEventListener('keydown', function (event) {
+                if (event.key === 'Escape' && modal.classList.contains('show')) {
+                    closeModal();
+                }
+            });
+        })();
     </script>
 @endpush

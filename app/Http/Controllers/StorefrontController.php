@@ -988,6 +988,7 @@ class StorefrontController extends Controller
                 'required',
                 'string',
                 'max:15',
+                'regex:/^(0|\+84)[0-9]{8,10}$/',
             ],
             'dia_chi_nguoi_nhan' => [
                 'required',
@@ -1061,6 +1062,8 @@ class StorefrontController extends Controller
                 'integer',
                 'exists:phuong_thuc_thanh_toans,id',
             ],
+        ], [
+            'sdt_nguoi_nhan.regex' => 'Số điện thoại không đúng định dạng Việt Nam (bắt đầu bằng 0 hoặc +84, gồm 9-11 chữ số).',
         ]);
 
         if (auth()->check() && ! empty($customer['saved_address_id'])) {
