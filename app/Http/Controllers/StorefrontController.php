@@ -2,18 +2,22 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\OrderPlacedMail;
 use App\Models\Banner;
 use App\Models\Category;
 use App\Models\DiaChi;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\TaiKhoan;
+use App\Models\UserNotification;
 use App\Services\AddressBookService;
 use App\Services\CartService;
 use App\Services\CheckoutService;
 use App\Services\GhnShippingService;
+use App\Services\ProductRecommendationService;
 use App\Services\PromotionPricingService;
 use App\Services\VnPayService;
+use App\Services\WalletService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\JsonResponse;
@@ -22,6 +26,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\Storage;
@@ -33,8 +38,11 @@ class StorefrontController extends Controller
     /**
      * Trang danh sách sản phẩm.
      */
-    public function index(Request $request, PromotionPricingService $pricing): View
-    {
+    public function index(
+        Request $request,
+        PromotionPricingService $pricing,
+        ProductRecommendationService $recommendations
+    ): View {
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:120'],
             'category' => ['nullable', 'integer', 'min:1'],
@@ -174,6 +182,18 @@ class StorefrontController extends Controller
             ? DB::table('bo_suu_taps')->where('trang_thai', true)->orderBy('thu_tu')->orderBy('ten_bo_suu_tap')->get(['id', 'ten_bo_suu_tap'])
             : collect();
 
+        if (! empty($filters['q'])) {
+            $recommendations->recordSearch($request, (string) $filters['q'], $products->total());
+        }
+
+        $recentSearches = $recommendations->recentKeywords($request, 6);
+        $searchRecommendations = empty($filters['q'])
+            ? $recommendations->productsForRecentSearches($request, 4)
+            : collect();
+        $searchRecommendationQuotes = $searchRecommendations->isNotEmpty()
+            ? $pricing->quotes($searchRecommendations)
+            : [];
+
         return view('storefront.products.index', [
             'banners' => Banner::query()->active()->ordered()->get(),
             'products' => $products,
@@ -184,18 +204,60 @@ class StorefrontController extends Controller
             'filters' => $filters,
             'sort' => $sort,
             'totalProducts' => Product::query()->where('trang_thai', true)->count(),
+            'recentSearches' => $recentSearches,
+            'searchRecommendations' => $searchRecommendations,
+            'searchRecommendationQuotes' => $searchRecommendationQuotes,
         ]);
+    }
+
+    /**
+     * Xóa lịch sử tìm kiếm của người dùng hiện tại.
+     */
+    public function clearSearchHistory(Request $request, ProductRecommendationService $recommendations): RedirectResponse
+    {
+        $recommendations->clearRecentKeywords($request);
+
+        return redirect()
+            ->route('shop.products.index')
+            ->with('success', 'Đã xóa lịch sử tìm kiếm gần đây.');
     }
 
     /**
      * Chi tiết sản phẩm.
      */
-    public function show(Product $product, PromotionPricingService $pricing): View
-    {
+    public function show(
+        Request $request,
+        Product $product,
+        PromotionPricingService $pricing,
+        ProductRecommendationService $recommendations
+    ): View {
         abort_unless($product->trang_thai, 404);
+
+        $product->load(['images', 'category']);
+        $recommendations->recordProductView($request, $product);
 
         $promotion = $pricing->promotionsFor(collect([$product]))[$product->id] ?? null;
         $variants = $product->variants()->where('status', 'active')->orderBy('id')->get();
+
+        $galleryImages = collect();
+        if (! empty($product->hinh_anh)) {
+            $galleryImages->push((string) $product->hinh_anh);
+        }
+        foreach ($product->images as $img) {
+            if (! empty($img->link_hinh_anh)) {
+                $galleryImages->push((string) $img->link_hinh_anh);
+            }
+        }
+        foreach ($variants as $variant) {
+            if (! empty($variant->image)) {
+                $galleryImages->push((string) $variant->image);
+            }
+        }
+        $galleryImages = $galleryImages
+            ->unique()
+            ->map(fn (string $path): string => Str::startsWith($path, ['http://', 'https://']) ? $path : Storage::url($path))
+            ->values()
+            ->all();
         $variantAttributes = [];
         foreach ($variants as $variant) {
             $attributes = $variant->attribute_values ?? [];
@@ -321,13 +383,21 @@ class StorefrontController extends Controller
                 });
         }
 
+        $relatedProducts = $recommendations->relatedProducts($product, 4);
+        $comboProducts = $recommendations->frequentlyBoughtTogether($product, 4);
+
         return view('storefront.products.show', [
             'product' => $product,
+            'galleryImages' => $galleryImages,
             'variants' => $variants,
             'variantAttributes' => $variantAttributes,
             'quote' => $pricing->price((int) $product->gia_san_pham, $promotion),
             'reviews' => $reviews,
             'reviewSummary' => $reviewSummary,
+            'relatedProducts' => $relatedProducts,
+            'relatedQuotes' => $pricing->quotes($relatedProducts),
+            'comboProducts' => $comboProducts,
+            'comboQuotes' => $pricing->quotes($comboProducts),
         ]);
     }
 
@@ -879,9 +949,14 @@ class StorefrontController extends Controller
             return ! $isVnPay || $vnPayConfigured;
         }) ?? $paymentMethods->first();
 
+        $wallet = Auth::check() && Schema::hasTable('wallets')
+            ? app(WalletService::class)->getOrCreateWallet((int) Auth::id())
+            : null;
+
         return view('storefront.checkout', [
             'quote' => $quote,
             'customer' => $customer,
+            'wallet' => $wallet,
             'savedAddresses' => $savedAddresses,
             'selectedSavedAddress' => $selectedSavedAddress,
             'paymentMethods' => $paymentMethods,
@@ -1282,6 +1357,11 @@ class StorefrontController extends Controller
                 'integer',
                 'exists:phuong_thuc_thanh_toans,id',
             ],
+            'wallet_pin' => [
+                'nullable',
+                'string',
+                'max:10',
+            ],
         ]);
 
         if (auth()->check() && ! empty($customer['saved_address_id'])) {
@@ -1338,6 +1418,25 @@ class StorefrontController extends Controller
             $customer['voucher_code'] ?? null,
             (int) $customer['phuong_thuc_thanh_toan_id']
         );
+
+        if (Auth::check()) {
+            UserNotification::notifyAccount(
+                accountId: (int) Auth::id(),
+                type: 'order_placed',
+                title: 'Đặt hàng thành công '.$confirmation['order_code'],
+                message: 'Đơn hàng trị giá '.number_format((int) $confirmation['total'], 0, ',', '.').'₫ đã được tiếp nhận.',
+                url: route('account.orders.index')
+            );
+        }
+
+        if (! empty($customer['email_nguoi_nhan'])) {
+            try {
+                Mail::to((string) $customer['email_nguoi_nhan'])
+                    ->send(new OrderPlacedMail($confirmation, $customer));
+            } catch (\Throwable) {
+                // Không làm gián đoạn luồng đặt hàng nếu SMTP chưa cấu hình.
+            }
+        }
 
         Session::forget('checkout_voucher_code');
         Session::forget('checkout_shipping_address');

@@ -396,6 +396,18 @@ class CustomerOrderService
                     'trang_thai' => Order::STATUS_CANCELLED,
                 ]);
 
+            if ((int) ($lockedOrder->trang_thai_thanh_toan ?? Order::PAYMENT_UNPAID) === Order::PAYMENT_PAID
+                && ! empty($lockedOrder->tai_khoan_id)
+                && (int) ($lockedOrder->tong_tien ?? 0) > 0) {
+                app(WalletService::class)->refundOrderIfEligible(
+                    accountId: (int) $lockedOrder->tai_khoan_id,
+                    orderId: (int) $lockedOrder->id,
+                    amount: (int) $lockedOrder->tong_tien,
+                    orderCode: (string) ($lockedOrder->ma_don_hang ?? '#'.$lockedOrder->id),
+                    reason: 'Khách hàng hủy đơn'
+                );
+            }
+
             $cleanReason = trim((string) $reason);
             $historyNote = $cleanReason !== ''
                 ? 'Khách hàng hủy đơn: '.$cleanReason

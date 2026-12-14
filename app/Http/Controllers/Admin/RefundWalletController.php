@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\ReturnRequest;
 use App\Models\ReturnRequestHistory;
 use App\Models\ReturnRequestWorkflow;
+use App\Models\WalletTransaction;
+use App\Services\WalletService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -144,6 +146,18 @@ class RefundWalletController extends Controller
                 'refunded_at' => $paidAt,
             ]);
             $refund->update(['trang_thai' => ReturnRequest::STATUS_REFUNDED]);
+
+            if (! empty($refund->tai_khoan_id) && Schema::hasTable('wallets')) {
+                app(WalletService::class)->credit(
+                    accountId: (int) $refund->tai_khoan_id,
+                    amount: (int) $data['refund_amount'],
+                    type: WalletTransaction::TYPE_REFUND,
+                    description: 'Hoàn tiền yêu cầu trả hàng #'.$refund->getKey(),
+                    orderId: (int) $refund->don_hang_id,
+                    referenceCode: $reference !== '' ? $reference : 'RT-'.$refund->getKey()
+                );
+            }
+
             ReturnRequestHistory::query()->create([
                 'return_request_id' => $refund->getKey(),
                 'from_status' => ReturnRequest::STATUS_INSPECTED,

@@ -589,6 +589,22 @@
                         <input id="shopSearch" type="search" name="q" value="{{ request('q') }}"
                             placeholder="Tên hoặc mã sản phẩm...">
                     </div>
+                    @if (!empty($recentSearches))
+                        <div style="margin-top:10px">
+                            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:11px;color:#7a8599">
+                                <span>Tìm kiếm gần đây</span>
+                                <button type="submit" form="clear-search-history-form" style="border:0;background:transparent;color:#dc2626;font-size:11px;font-weight:600;padding:0;cursor:pointer">Xóa</button>
+                            </div>
+                            <div style="display:flex;flex-wrap:wrap;gap:6px">
+                                @foreach ($recentSearches as $term)
+                                    <a href="{{ route('shop.products.index', ['q' => $term]) }}"
+                                        style="display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;background:#f1f5f9;color:#334155;font-size:11px;font-weight:600">
+                                        {{ $term }}
+                                    </a>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
                 </div>
 
                 <div class="shop-field">
@@ -650,8 +666,35 @@
                     <a class="shop-clear" href="{{ route('shop.products.index') }}">Xóa lọc</a>
                 </div>
             </form>
+            <form id="clear-search-history-form" method="POST" action="{{ route('shop.search-history.clear') }}" style="display:none">
+                @csrf
+                @method('DELETE')
+            </form>
 
             <div class="shop-results">
+                @if (($searchRecommendations ?? collect())->isNotEmpty())
+                    <div style="margin-bottom:22px;padding:16px 18px;border-radius:14px;background:#f8fafd;border:1px solid #e6ebf4">
+                        <div style="font-size:12px;font-weight:700;color:#164de0;margin-bottom:10px">GỢI Ý THEO TÌM KIẾM GẦN ĐÂY</div>
+                        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:12px">
+                            @foreach ($searchRecommendations as $rec)
+                                @php
+                                    $recImg = $rec->images->first()?->link_hinh_anh ?: $rec->hinh_anh;
+                                    $recImgUrl = $recImg ? (\Illuminate\Support\Str::startsWith($recImg, ['http://', 'https://']) ? $recImg : \Illuminate\Support\Facades\Storage::url($recImg)) : null;
+                                    $recQuote = $searchRecommendationQuotes[$rec->id] ?? ['sale_price' => (int) $rec->gia_san_pham];
+                                @endphp
+                                <a href="{{ route('shop.products.show', $rec) }}" style="display:flex;gap:10px;align-items:center;padding:8px;border-radius:10px;background:#fff;border:1px solid #e8edf5">
+                                    @if ($recImgUrl)
+                                        <img src="{{ $recImgUrl }}" alt="{{ $rec->ten_san_pham }}" style="width:46px;height:54px;object-fit:cover;border-radius:7px;flex-shrink:0">
+                                    @endif
+                                    <div style="min-width:0">
+                                        <div style="font-size:12px;font-weight:600;color:#172033;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ $rec->ten_san_pham }}</div>
+                                        <div style="font-size:12px;font-weight:700;color:#164de0;margin-top:2px">{{ number_format((int) $recQuote['sale_price'], 0, ',', '.') }}₫</div>
+                                    </div>
+                                </a>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
                 @if ($activeCount > 0)
                     <div class="shop-active-filters">
                         @if (request('q'))

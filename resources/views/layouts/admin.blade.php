@@ -350,8 +350,22 @@
                         <li class="nav-item">
                             <a href="{{ route('admin.finance.refunds.index') }}"
                                 class="nav-link {{ request()->routeIs('admin.finance.refunds.*') ? 'active' : '' }}">
-                                <i class="nav-icon fas fa-wallet"></i>
+                                <i class="nav-icon fas fa-undo"></i>
                                 <p>Ví hoàn tiền</p>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="{{ route('admin.wallets.index') }}"
+                                class="nav-link {{ request()->routeIs('admin.wallets.*') ? 'active' : '' }}">
+                                <i class="nav-icon fas fa-wallet"></i>
+                                <p>Ví khách hàng</p>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="{{ route('admin.loyalty.index') }}"
+                                class="nav-link {{ request()->routeIs('admin.loyalty.*') ? 'active' : '' }}">
+                                <i class="nav-icon fas fa-gift"></i>
+                                <p>Tích điểm &amp; Đổi quà</p>
                             </a>
                         </li>
                         <li class="nav-header">KHÁCH HÀNG & TIỆN ÍCH</li>
@@ -402,6 +416,28 @@
                                 class="nav-link {{ request()->routeIs('admin.news.*', 'admin.news-categories.*') ? 'active' : '' }}">
                                 <i class="nav-icon far fa-newspaper"></i>
                                 <p>Bài viết & tin tức</p>
+                            </a>
+                        </li>
+                        <li class="nav-header">PHÂN TÍCH &amp; HỆ THỐNG</li>
+                        <li class="nav-item">
+                            <a href="{{ route('admin.search-analytics.index') }}"
+                                class="nav-link {{ request()->routeIs('admin.search-analytics.*') ? 'active' : '' }}">
+                                <i class="nav-icon fas fa-search"></i>
+                                <p>Từ khóa tìm kiếm</p>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="{{ route('admin.contacts.index') }}"
+                                class="nav-link {{ request()->routeIs('admin.contacts.*') ? 'active' : '' }}">
+                                <i class="nav-icon fas fa-envelope"></i>
+                                <p>Liên hệ khách hàng</p>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="{{ route('admin.settings.index') }}"
+                                class="nav-link {{ request()->routeIs('admin.settings.*') ? 'active' : '' }}">
+                                <i class="nav-icon fas fa-cogs"></i>
+                                <p>Cấu hình hệ thống</p>
                             </a>
                         </li>
                     </ul>

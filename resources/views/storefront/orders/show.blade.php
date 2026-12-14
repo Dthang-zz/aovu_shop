@@ -439,6 +439,91 @@
                     </div>
                 </section>
 
+                {{-- Đổi / Trả từng sản phẩm & Hoàn tiền vào Ví --}}
+                @if (!empty($canRequestReturn) || ($returnRequests ?? collect())->isNotEmpty())
+                    <section class="detail-panel" aria-labelledby="order-return-heading">
+                        <h2 id="order-return-heading" class="detail-panel-title">
+                            <i class="fas fa-undo-alt text-muted"></i>
+                            <span>Yêu cầu Đổi / Trả sản phẩm &amp; Hoàn tiền</span>
+                        </h2>
+
+                        @if (($returnRequests ?? collect())->isNotEmpty())
+                            <div class="mb-3">
+                                @foreach ($returnRequests as $rr)
+                                    @php
+                                        $rrItem = collect($items)->firstWhere('id', (int) $rr->chi_tiet_don_hang_id);
+                                    @endphp
+                                    <div class="p-3 mb-2 border rounded bg-light">
+                                        <div class="d-flex flex-wrap justify-content-between align-items-center" style="gap:8px;">
+                                            <strong>Phiếu #{{ $rr->id }} · {{ $rr->typeLabel() }}</strong>
+                                            <span class="badge badge-{{ $rr->statusBadge() }}">{{ $rr->statusLabel() }}</span>
+                                        </div>
+                                        <div class="small text-dark mt-1">
+                                            Sản phẩm: <strong>{{ $rrItem->ten_san_pham ?? ('Mục #'.$rr->chi_tiet_don_hang_id) }}</strong> (SL: {{ $rr->so_luong }})
+                                        </div>
+                                        <div class="small text-muted mt-1">Lý do: {{ $rr->ly_do }}</div>
+                                        @if (!empty($rr->phan_hoi))
+                                            <div class="small text-primary mt-1">Phản hồi từ AOVU: {{ $rr->phan_hoi }}</div>
+                                        @endif
+                                    </div>
+                                @endforeach
+                            </div>
+                        @endif
+
+                        @if (!empty($canRequestReturn) && ($returnableItems ?? collect())->isNotEmpty())
+                            <form method="POST" action="{{ route('account.orders.returns.store', $order->id) }}" enctype="multipart/form-data">
+                                @csrf
+                                <div class="form-row">
+                                    <div class="form-group col-md-7">
+                                        <label for="return_item_id" class="small font-weight-bold">Chọn sản phẩm cần đổi/trả (hỗ trợ hoàn trả từng món)</label>
+                                        <select name="chi_tiet_don_hang_id" id="return_item_id" class="form-control form-control-sm" required>
+                                            @foreach ($returnableItems as $rItem)
+                                                <option value="{{ $rItem->id }}">
+                                                    {{ $rItem->ten_san_pham }} (Còn {{ $rItem->remaining_returnable_qty }} sản phẩm · {{ number_format((int) $rItem->don_gia, 0, ',', '.') }}₫)
+                                                </option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                    <div class="form-group col-md-2">
+                                        <label for="return_qty" class="small font-weight-bold">Số lượng</label>
+                                        <input type="number" name="so_luong" id="return_qty" class="form-control form-control-sm" value="1" min="1" max="100" required>
+                                    </div>
+                                    <div class="form-group col-md-3">
+                                        <label for="return_type" class="small font-weight-bold">Hình thức</label>
+                                        <select name="loai_yeu_cau" id="return_type" class="form-control form-control-sm" required>
+                                            <option value="{{ \App\Models\ReturnRequest::TYPE_RETURN }}">Trả hàng &amp; Hoàn tiền vào Ví</option>
+                                            <option value="{{ \App\Models\ReturnRequest::TYPE_EXCHANGE }}">Đổi sản phẩm / Đổi size</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="form-row">
+                                    <div class="form-group col-md-6">
+                                        <label for="ly_do_chinh" class="small font-weight-bold">Lý do chính</label>
+                                        <select name="ly_do_chinh" id="ly_do_chinh" class="form-control form-control-sm" required>
+                                            <option value="Sản phẩm không vừa size / muốn đổi size">Sản phẩm không vừa size / muốn đổi size</option>
+                                            <option value="Giao sai mẫu / sai màu sắc">Giao sai mẫu / sai màu sắc</option>
+                                            <option value="Sản phẩm bị lỗi đường may / hư hỏng">Sản phẩm bị lỗi đường may / hư hỏng</option>
+                                            <option value="Không đúng mô tả sản phẩm">Không đúng mô tả sản phẩm</option>
+                                            <option value="Lý do khác">Lý do khác</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group col-md-6">
+                                        <label for="return_image" class="small font-weight-bold">Ảnh minh chứng (tùy chọn)</label>
+                                        <input type="file" name="hinh_anh" id="return_image" class="form-control-file form-control-sm" accept="image/*">
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label for="ly_do_chi_tiet" class="small font-weight-bold">Mô tả thêm (tùy chọn)</label>
+                                    <textarea name="ly_do_chi_tiet" id="ly_do_chi_tiet" rows="2" class="form-control form-control-sm" placeholder="Mô tả tình trạng sản phẩm hoặc size muốn đổi..."></textarea>
+                                </div>
+                                <button type="submit" class="btn btn-outline-primary btn-sm font-weight-bold">
+                                    <i class="fas fa-paper-plane mr-1"></i> Gửi yêu cầu Đổi / Trả
+                                </button>
+                            </form>
+                        @endif
+                    </section>
+                @endif
+
                 {{-- Timeline lịch sử trạng thái --}}
                 <section class="detail-panel" aria-labelledby="order-timeline-heading">
                     <h2 id="order-timeline-heading" class="detail-panel-title">

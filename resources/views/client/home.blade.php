@@ -797,6 +797,112 @@
         </div>
     </section>
 
+    @if(($featuredProducts ?? collect())->isNotEmpty() || ($promoProducts ?? collect())->isNotEmpty())
+        <section class="aovu-home-section">
+            <div class="aovu-section-head aovu-scroll-reveal" data-reveal>
+                <div>
+                    <div class="aovu-section-kicker">Nổi bật &amp; Ưu đãi hot</div>
+                    <h2 class="aovu-section-title">Sản phẩm nổi bật &amp; Khuyến mãi</h2>
+                </div>
+                <a class="aovu-text-link" href="{{ route('promotions.index') }}">XEM KHUYẾN MÃI <span>↗</span></a>
+            </div>
+            <div class="aovu-product-grid">
+                @foreach((($promoProducts ?? collect())->isNotEmpty() ? $promoProducts : $featuredProducts) as $product)
+                    @php
+                        $productImage = $product->hinh_anh ?? null;
+                        $productImageUrl = $productImage
+                            ? (\Illuminate\Support\Str::startsWith($productImage, ['http://', 'https://'])
+                                ? $productImage
+                                : asset('storage/' . ltrim($productImage, '/')))
+                            : null;
+                        $salePrice = (float) ($product->gia_khuyen_mai ?? 0);
+                        $originalPrice = (float) ($product->gia_san_pham ?? 0);
+                        $isWishlisted = in_array((int) $product->id, $wishlistProductIds ?? [], true);
+                    @endphp
+                    <div style="position:relative">
+                        <form method="POST" action="{{ route('wishlist.toggle', $product) }}" style="position:absolute;top:12px;right:12px;z-index:3;margin:0">
+                            @csrf
+                            <button type="submit" aria-label="Yêu thích" style="width:34px;height:34px;border-radius:50%;border:1px solid {{ $isWishlisted ? '#fda4af' : '#e2e8f0' }};background:{{ $isWishlisted ? '#fff1f2' : 'rgba(255,255,255,.92)' }};color:{{ $isWishlisted ? '#e11d48' : '#64748b' }};font-size:16px;line-height:1;cursor:pointer;display:grid;place-items:center">
+                                {{ $isWishlisted ? '♥' : '♡' }}
+                            </button>
+                        </form>
+                        <a class="aovu-product-card aovu-scroll-reveal" data-reveal href="{{ route('shop.products.show', $product) }}">
+                            <div class="aovu-product-image">
+                                @if ($productImageUrl)
+                                    <img src="{{ $productImageUrl }}" alt="{{ $product->ten_san_pham }}" loading="lazy">
+                                @else
+                                    <div class="aovu-product-placeholder">Hình ảnh sản phẩm<br>AOVU</div>
+                                @endif
+                            </div>
+                            <div class="aovu-product-meta">
+                                <h3>{{ $product->ten_san_pham }}</h3>
+                                <div class="aovu-product-price">
+                                    {{ number_format($salePrice > 0 && $salePrice < $originalPrice ? $salePrice : $originalPrice, 0, ',', '.') }}₫
+                                    @if ($salePrice > 0 && $salePrice < $originalPrice)
+                                        <span class="aovu-product-old">{{ number_format($originalPrice, 0, ',', '.') }}₫</span>
+                                    @endif
+                                </div>
+                            </div>
+                        </a>
+                    </div>
+                @endforeach
+            </div>
+        </section>
+    @endif
+
+    @if(($recommendedProducts ?? collect())->isNotEmpty())
+        <section class="aovu-home-section soft">
+            <div class="aovu-section-head aovu-scroll-reveal" data-reveal>
+                <div>
+                    <div class="aovu-section-kicker">Đề xuất thông minh theo hành vi của bạn</div>
+                    <h2 class="aovu-section-title">Gợi ý dành riêng cho bạn</h2>
+                </div>
+                <a class="aovu-text-link" href="{{ route('shop.products.index') }}">KHÁM PHÁ THÊM <span>↗</span></a>
+            </div>
+            <div class="aovu-product-grid">
+                @foreach($recommendedProducts as $product)
+                    @php
+                        $productImage = $product->hinh_anh ?? null;
+                        $productImageUrl = $productImage
+                            ? (\Illuminate\Support\Str::startsWith($productImage, ['http://', 'https://'])
+                                ? $productImage
+                                : asset('storage/' . ltrim($productImage, '/')))
+                            : null;
+                        $salePrice = (float) ($product->gia_khuyen_mai ?? 0);
+                        $originalPrice = (float) ($product->gia_san_pham ?? 0);
+                        $isWishlisted = in_array((int) $product->id, $wishlistProductIds ?? [], true);
+                    @endphp
+                    <div style="position:relative">
+                        <form method="POST" action="{{ route('wishlist.toggle', $product) }}" style="position:absolute;top:12px;right:12px;z-index:3;margin:0">
+                            @csrf
+                            <button type="submit" aria-label="Yêu thích" style="width:34px;height:34px;border-radius:50%;border:1px solid {{ $isWishlisted ? '#fda4af' : '#e2e8f0' }};background:{{ $isWishlisted ? '#fff1f2' : 'rgba(255,255,255,.92)' }};color:{{ $isWishlisted ? '#e11d48' : '#64748b' }};font-size:16px;line-height:1;cursor:pointer;display:grid;place-items:center">
+                                {{ $isWishlisted ? '♥' : '♡' }}
+                            </button>
+                        </form>
+                        <a class="aovu-product-card aovu-scroll-reveal" data-reveal href="{{ route('shop.products.show', $product) }}">
+                            <div class="aovu-product-image">
+                                @if ($productImageUrl)
+                                    <img src="{{ $productImageUrl }}" alt="{{ $product->ten_san_pham }}" loading="lazy">
+                                @else
+                                    <div class="aovu-product-placeholder">Hình ảnh sản phẩm<br>AOVU</div>
+                                @endif
+                            </div>
+                            <div class="aovu-product-meta">
+                                <h3>{{ $product->ten_san_pham }}</h3>
+                                <div class="aovu-product-price">
+                                    {{ number_format($salePrice > 0 && $salePrice < $originalPrice ? $salePrice : $originalPrice, 0, ',', '.') }}₫
+                                    @if ($salePrice > 0 && $salePrice < $originalPrice)
+                                        <span class="aovu-product-old">{{ number_format($originalPrice, 0, ',', '.') }}₫</span>
+                                    @endif
+                                </div>
+                            </div>
+                        </a>
+                    </div>
+                @endforeach
+            </div>
+        </section>
+    @endif
+
     <section class="aovu-home-section">
         <div class="aovu-brand-story aovu-scroll-reveal" data-reveal>
             <div>

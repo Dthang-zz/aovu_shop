@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Order;
+use App\Models\UserNotification;
 use App\Services\CustomerOrderService;
+use App\Services\WalletService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -77,6 +79,25 @@ class OrderController extends Controller
         ]);
     }
 
+    public function printInvoice(int $order): View
+    {
+        $order = $this->findOrderForDisplay($order);
+        $items = DB::table('chi_tiet_don_hangs')
+            ->where('don_hang_id', $order->id)
+            ->orderBy('id')
+            ->get();
+
+        $settings = Schema::hasTable('settings')
+            ? DB::table('settings')->pluck('value', 'key')->all()
+            : [];
+
+        return view('admin.orders.print', [
+            'order' => $order,
+            'items' => $items,
+            'settings' => $settings,
+        ]);
+    }
+
     public function edit(int $order): View
     {
         $order = $this->findOrderForDisplay($order);
@@ -125,6 +146,18 @@ class OrderController extends Controller
 
             if ($targetStatus === Order::STATUS_CANCELLED) {
                 $this->restockCancelledOrder($record->getKey());
+
+                if ((int) $record->trang_thai_thanh_toan === Order::PAYMENT_PAID
+                    && ! empty($record->tai_khoan_id)
+                    && (int) $record->tong_tien > 0) {
+                    app(WalletService::class)->refundOrderIfEligible(
+                        accountId: (int) $record->tai_khoan_id,
+                        orderId: (int) $record->getKey(),
+                        amount: (int) $record->tong_tien,
+                        orderCode: (string) ($record->ma_don_hang ?? '#'.$record->getKey()),
+                        reason: 'Quản trị viên hủy đơn'
+                    );
+                }
             }
 
             $record->update($changes);
@@ -133,6 +166,17 @@ class OrderController extends Controller
                 app(CustomerOrderService::class)->awardLoyaltyPoints(
                     $record,
                     (int) $record->tai_khoan_id
+                );
+            }
+
+            if (! empty($record->tai_khoan_id)) {
+                $statusText = Order::statuses()[$targetStatus] ?? 'Đã cập nhật';
+                UserNotification::notifyAccount(
+                    accountId: (int) $record->tai_khoan_id,
+                    type: 'order_status',
+                    title: 'Đơn hàng '.($record->ma_don_hang ?? '#'.$record->getKey()).' — '.$statusText,
+                    message: trim((string) ($data['ghi_chu'] ?? '')) ?: 'Trạng thái đơn hàng của bạn vừa được cập nhật.',
+                    url: route('account.orders.show', $record->getKey())
                 );
             }
 

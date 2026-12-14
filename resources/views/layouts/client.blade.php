@@ -689,12 +689,27 @@
         <div class="aovu-actions">
             <a class="aovu-action" href="{{ Route::has('wishlist.index') ? route('wishlist.index') : '#' }}" title="Sản phẩm yêu thích">♡ YÊU THÍCH</a>
             @auth
+                <div class="aovu-account-dropdown" id="aovuNotifWrap">
+                    <button type="button" class="aovu-action" id="aovuNotifBtn" title="Thông báo của bạn" style="position:relative;padding:0 12px;">
+                        🔔 <span id="aovuNotifBadge" style="display:none;position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#ef4444;color:#fff;font-size:10px;font-weight:700;line-height:18px;text-align:center;">0</span>
+                    </button>
+                    <div class="aovu-account-menu" id="aovuNotifMenu" style="min-width:300px;max-height:360px;overflow-y:auto;padding:10px;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;padding:4px 8px 8px;border-bottom:1px solid #e2e8f0;margin-bottom:6px;">
+                            <strong style="font-size:13px;color:#0f172a;">Thông báo</strong>
+                            <button type="button" id="aovuNotifReadAll" style="border:0;background:none;color:#1150ef;font-size:11px;font-weight:600;cursor:pointer;">Đánh dấu đã đọc</button>
+                        </div>
+                        <div id="aovuNotifList" style="font-size:12px;color:#475569;">Đang tải thông báo...</div>
+                    </div>
+                </div>
                 <div class="aovu-account-dropdown">
                     <button type="button" class="aovu-action account">TÀI KHOẢN ▾</button>
                     <div class="aovu-account-menu">
                         <a href="{{ route('account.profile') }}">Tài khoản của tôi</a>
                         @if(Route::has('account.orders.index'))
                             <a href="{{ route('account.orders.index') }}">Trạng thái &amp; Lịch sử đơn hàng</a>
+                        @endif
+                        @if(Route::has('wallet.index'))
+                            <a href="{{ route('wallet.index') }}">Ví tiền AOVU</a>
                         @endif
                         @if(Route::has('loyalty.index'))
                             <a href="{{ route('loyalty.index') }}">Tích điểm đổi quà</a>
@@ -815,6 +830,82 @@
             } else {
                 revealItems.forEach(item => item.classList.add('is-visible'))
             }
+        });
+    </script>
+    <div id="aovuRealtimeToast" style="display:none;position:fixed;left:18px;bottom:18px;z-index:1100;max-width:320px;padding:12px 16px;border-radius:14px;background:#0f172a;color:#fff;box-shadow:0 14px 32px rgba(15,23,42,.28);font-size:12px;line-height:1.45;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
+            <strong style="color:#60a5fa;font-size:11px;letter-spacing:.04em;">● ĐƠN HÀNG VỪA ĐẶT</strong>
+            <button type="button" onclick="document.getElementById('aovuRealtimeToast').style.display='none'" style="border:0;background:none;color:#94a3b8;font-size:14px;line-height:1;cursor:pointer;">×</button>
+        </div>
+        <div id="aovuRealtimeToastText"></div>
+        <div id="aovuRealtimeToastTime" style="color:#94a3b8;font-size:11px;margin-top:4px;"></div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const pollUrl = @json(Route::has('notifications.poll') ? route('notifications.poll') : null);
+            const readAllUrl = @json(Route::has('notifications.read-all') ? route('notifications.read-all') : null);
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            const badge = document.getElementById('aovuNotifBadge');
+            const listEl = document.getElementById('aovuNotifList');
+            const readAllBtn = document.getElementById('aovuNotifReadAll');
+            const toastEl = document.getElementById('aovuRealtimeToast');
+            const toastText = document.getElementById('aovuRealtimeToastText');
+            const toastTime = document.getElementById('aovuRealtimeToastTime');
+            let lastToastOrderId = Number(sessionStorage.getItem('aovu_last_toast_order_id') || 0);
+
+            function renderNotifications(data) {
+                if (badge) {
+                    const count = Number(data.unread_count || 0);
+                    badge.textContent = count > 9 ? '9+' : String(count);
+                    badge.style.display = count > 0 ? 'inline-block' : 'none';
+                }
+                if (listEl) {
+                    const items = Array.isArray(data.notifications) ? data.notifications : [];
+                    if (items.length === 0) {
+                        listEl.innerHTML = '<div style="padding:12px 8px;text-align:center;color:#94a3b8;">Chưa có thông báo nào.</div>';
+                    } else {
+                        listEl.innerHTML = items.map(item => `
+                            <a href="${item.url || '#'}" style="display:block;padding:8px 10px;border-radius:10px;margin-bottom:4px;background:${item.is_read ? '#fff' : '#eff6ff'};color:#0f172a;text-decoration:none;">
+                                <div style="font-weight:700;font-size:12px;margin-bottom:2px;">${item.title}</div>
+                                <div style="font-size:11px;color:#475569;line-height:1.4;">${item.message}</div>
+                                <div style="font-size:10px;color:#94a3b8;margin-top:3px;">${item.time_ago}</div>
+                            </a>
+                        `).join('');
+                    }
+                }
+                if (toastEl && data.recent_purchase && Number(data.recent_purchase.order_id) > lastToastOrderId) {
+                    lastToastOrderId = Number(data.recent_purchase.order_id);
+                    sessionStorage.setItem('aovu_last_toast_order_id', String(lastToastOrderId));
+                    if (toastText) toastText.textContent = data.recent_purchase.text;
+                    if (toastTime) toastTime.textContent = data.recent_purchase.time_ago;
+                    toastEl.style.display = 'block';
+                    setTimeout(() => { toastEl.style.display = 'none'; }, 7000);
+                }
+            }
+
+            async function pollNotifications() {
+                if (!pollUrl) return;
+                try {
+                    const res = await fetch(pollUrl, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' });
+                    if (res.ok) renderNotifications(await res.json());
+                } catch (_) {}
+            }
+
+            readAllBtn?.addEventListener('click', async () => {
+                if (!readAllUrl) return;
+                try {
+                    await fetch(readAllUrl, {
+                        method: 'POST',
+                        headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+                        credentials: 'same-origin'
+                    });
+                    pollNotifications();
+                } catch (_) {}
+            });
+
+            pollNotifications();
+            setInterval(pollNotifications, 20000);
         });
     </script>
     @stack('scripts')
