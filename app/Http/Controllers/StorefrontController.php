@@ -211,6 +211,209 @@ class StorefrontController extends Controller
     }
 
     /**
+     * Gợi ý tìm kiếm tức thì (AJAX autocomplete kiểu Canifa).
+     */
+    public function searchSuggest(
+        Request $request,
+        PromotionPricingService $pricing,
+        ProductRecommendationService $recommendations
+    ): JsonResponse {
+        $keyword = trim((string) $request->query('q', ''));
+        $recentKeywords = $recommendations->recentKeywords($request, 6);
+
+        $productsQuery = Product::query()
+            ->with(['images', 'category'])
+            ->where('trang_thai', true);
+
+        if ($keyword !== '') {
+            $productsQuery->where(function ($query) use ($keyword): void {
+                $query->where('ten_san_pham', 'like', '%'.$keyword.'%')
+                    ->orWhere('ma_san_pham', 'like', '%'.$keyword.'%');
+            })->orderByDesc('da_ban')->orderByDesc('id');
+        } else {
+            $productsQuery->orderByDesc('noi_bat')->orderByDesc('da_ban')->orderByDesc('id');
+        }
+
+        $products = $productsQuery->limit(6)->get();
+        $quotes = $pricing->quotes($products);
+
+        $items = $products->map(function (Product $product) use ($quotes): array {
+            $quote = $quotes[$product->id] ?? [
+                'original_price' => (int) $product->gia_san_pham,
+                'sale_price' => (int) $product->gia_san_pham,
+                'discount_percent' => 0,
+            ];
+            $imagePath = $product->images->first()?->link_hinh_anh ?: $product->hinh_anh;
+            $imageUrl = $imagePath
+                ? (Str::startsWith($imagePath, ['http://', 'https://']) ? $imagePath : Storage::url($imagePath))
+                : null;
+
+            return [
+                'id' => (int) $product->id,
+                'name' => $product->ten_san_pham,
+                'category' => $product->category?->ten_danh_muc ?? 'Thời trang AOVU',
+                'image' => $imageUrl,
+                'sale_price' => (int) $quote['sale_price'],
+                'original_price' => (int) $quote['original_price'],
+                'discount_percent' => (float) ($quote['discount_percent'] ?? 0),
+                'url' => route('shop.products.show', $product),
+            ];
+        })->values()->all();
+
+        return response()->json([
+            'keyword' => $keyword,
+            'recent_keywords' => $recentKeywords,
+            'products' => $items,
+            'search_url' => route('shop.products.index', $keyword !== '' ? ['q' => $keyword] : []),
+        ]);
+    }
+
+    /**
+     * Xem nhanh sản phẩm & chọn biến thể (AJAX Quick-View Modal).
+     */
+    public function quickView(
+        Product $product,
+        PromotionPricingService $pricing
+    ): JsonResponse {
+        abort_unless($product->trang_thai, 404);
+
+        $product->load(['images', 'category']);
+        $variants = $product->variants()->where('status', 'active')->orderBy('id')->get();
+        $quote = $pricing->quotes(collect([$product]))[$product->id] ?? [
+            'original_price' => (int) $product->gia_san_pham,
+            'sale_price' => (int) $product->gia_san_pham,
+            'discount_percent' => 0,
+        ];
+
+        $gallery = collect();
+        if (! empty($product->hinh_anh)) {
+            $gallery->push((string) $product->hinh_anh);
+        }
+        foreach ($product->images as $img) {
+            if (! empty($img->link_hinh_anh)) {
+                $gallery->push((string) $img->link_hinh_anh);
+            }
+        }
+        $galleryUrls = $gallery
+            ->unique()
+            ->map(fn (string $path): string => Str::startsWith($path, ['http://', 'https://']) ? $path : Storage::url($path))
+            ->values()
+            ->all();
+
+        $variantAttributes = [];
+        $variantItems = [];
+        foreach ($variants as $variant) {
+            $attrs = $variant->attribute_values ?? [];
+            if ($attrs === []) {
+                if ($variant->color) {
+                    $attrs['Màu sắc'] = $variant->color;
+                }
+                if ($variant->size) {
+                    $attrs['Kích thước'] = $variant->size;
+                }
+                if ($attrs === []) {
+                    $attrs['Phân loại'] = $variant->sku;
+                }
+            }
+            foreach ($attrs as $attrName => $attrVal) {
+                $variantAttributes[$attrName] ??= [];
+                if (! in_array($attrVal, $variantAttributes[$attrName], true)) {
+                    $variantAttributes[$attrName][] = $attrVal;
+                }
+            }
+            $variantItems[] = [
+                'id' => (int) $variant->id,
+                'attributes' => $attrs,
+                'price' => $variant->price ? (int) $variant->price : (int) $quote['sale_price'],
+                'stock' => (int) $variant->stock,
+                'sku' => $variant->sku,
+            ];
+        }
+
+        return response()->json([
+            'id' => (int) $product->id,
+            'name' => $product->ten_san_pham,
+            'sku' => $product->ma_san_pham,
+            'category' => $product->category?->ten_danh_muc ?? 'Thời trang AOVU',
+            'description' => Str::limit(strip_tags((string) ($product->mo_ta ?? '')), 180),
+            'stock' => (int) $product->so_luong_ton,
+            'sale_price' => (int) $quote['sale_price'],
+            'original_price' => (int) $quote['original_price'],
+            'discount_percent' => (float) ($quote['discount_percent'] ?? 0),
+            'images' => $galleryUrls,
+            'variant_attributes' => $variantAttributes,
+            'variants' => $variantItems,
+            'url' => route('shop.products.show', $product),
+        ]);
+    }
+
+    /**
+     * Dữ liệu Mini-Cart Drawer (AJAX trượt bên phải kiểu Canifa).
+     */
+    public function miniCart(CartService $cartService): JsonResponse
+    {
+        $cart = $cartService->getCart();
+        $threshold = CheckoutService::FREE_SHIPPING_THRESHOLD;
+
+        if ($cart === []) {
+            return response()->json([
+                'count' => 0,
+                'subtotal' => 0,
+                'free_shipping_threshold' => $threshold,
+                'remaining_for_freeship' => $threshold,
+                'items' => [],
+                'cart_url' => route('shop.cart'),
+                'checkout_url' => route('shop.checkout'),
+            ]);
+        }
+
+        [$quote] = $this->resolveCartQuoteForDisplay($cart, $cartService);
+        $lineProducts = collect($quote['lines'] ?? [])->pluck('product')->filter();
+        if ($lineProducts->isNotEmpty()) {
+            (new EloquentCollection($lineProducts->all()))->loadMissing('images');
+        }
+
+        $items = [];
+        $totalCount = 0;
+        foreach ($quote['lines'] ?? [] as $line) {
+            $product = $line['product'];
+            $imagePath = $product->images->first()?->link_hinh_anh ?: $product->hinh_anh;
+            $imageUrl = $imagePath
+                ? (Str::startsWith($imagePath, ['http://', 'https://']) ? $imagePath : Storage::url($imagePath))
+                : null;
+            $qty = (int) ($line['quantity'] ?? 1);
+            $totalCount += $qty;
+            $key = (string) ($line['cart_key'] ?? '');
+
+            $items[] = [
+                'key' => $key,
+                'product_id' => (int) $product->id,
+                'name' => $product->ten_san_pham,
+                'variant_label' => (string) ($line['variant_label'] ?? ''),
+                'image' => $imageUrl,
+                'unit_price' => (int) ($line['unit_price'] ?? 0),
+                'quantity' => $qty,
+                'line_total' => (int) ($line['line_total'] ?? 0),
+                'url' => route('shop.products.show', $product),
+                'update_url' => route('shop.cart.items.update', $key),
+                'remove_url' => route('shop.cart.items.destroy', $key),
+            ];
+        }
+
+        $subtotal = (int) ($quote['subtotal'] ?? 0);
+
+        return response()->json([
+            'count' => $totalCount,
+            'subtotal' => $subtotal,
+            'free_shipping_threshold' => $threshold,
+            'remaining_for_freeship' => max(0, $threshold - $subtotal),
+            'items' => $items,
+            'cart_url' => route('shop.cart'),
+            'checkout_url' => route('shop.checkout'),
+        ]);
+    }
+
+    /**
      * Xóa lịch sử tìm kiếm của người dùng hiện tại.
      */
     public function clearSearchHistory(Request $request, ProductRecommendationService $recommendations): RedirectResponse

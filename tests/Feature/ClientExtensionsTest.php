@@ -967,6 +967,73 @@ class ClientExtensionsTest extends TestCase
             'key' => 'store_name',
             'value' => 'AOVU Shop Pro',
         ]);
+
+        // Admin can update a pending order directly to Shipping (Đang giao) and then Completed (Giao thành công)
+        $this->actingAs($admin)
+            ->get(route('admin.orders.edit', $orderId))
+            ->assertOk()
+            ->assertSee('Đang giao')
+            ->assertSee('Giao thành công (Hoàn thành)');
+
+        $this->actingAs($admin)
+            ->put(route('admin.orders.update', $orderId), [
+                'trang_thai' => Order::STATUS_SHIPPING,
+                'ghi_chu' => 'Đã bàn giao cho đơn vị vận chuyển',
+            ])
+            ->assertRedirect(route('admin.orders.show', $orderId));
+
+        $this->assertDatabaseHas('don_hangs', [
+            'id' => $orderId,
+            'trang_thai' => Order::STATUS_SHIPPING,
+        ]);
+
+        $this->actingAs($admin)
+            ->put(route('admin.orders.update', $orderId), [
+                'trang_thai' => Order::STATUS_COMPLETED,
+                'ghi_chu' => 'Giao hàng thành công',
+            ])
+            ->assertRedirect(route('admin.orders.show', $orderId));
+
+        $this->assertDatabaseHas('don_hangs', [
+            'id' => $orderId,
+            'trang_thai' => Order::STATUS_COMPLETED,
+            'trang_thai_thanh_toan' => Order::PAYMENT_PAID,
+        ]);
+    }
+
+    public function test_canifa_ux_search_suggest_quick_view_and_mini_cart_endpoints(): void
+    {
+        $product = Product::create([
+            'ma_san_pham' => 'CNF-01',
+            'ten_san_pham' => 'Áo Len Canifa Style Trẻ Em',
+            'gia_san_pham' => 350000,
+            'so_luong_ton' => 12,
+            'trang_thai' => true,
+        ]);
+
+        // Live search suggest returns matching product JSON
+        $this->getJson(route('shop.search.suggest', ['q' => 'Canifa']))
+            ->assertOk()
+            ->assertJsonPath('products.0.id', $product->id)
+            ->assertJsonPath('products.0.name', 'Áo Len Canifa Style Trẻ Em');
+
+        // Quick-view endpoint returns product info & variants structure
+        $this->getJson(route('shop.products.quick-view', $product))
+            ->assertOk()
+            ->assertJsonPath('id', $product->id)
+            ->assertJsonPath('sale_price', 350000);
+
+        // AJAX add to cart + mini-cart drawer endpoint returns updated count & free shipping progress
+        $this->postJson(route('shop.cart.items.store'), [
+            'product_id' => $product->id,
+            'quantity' => 1,
+        ])->assertOk()->assertJsonPath('success', true);
+
+        $this->getJson(route('shop.cart.mini'))
+            ->assertOk()
+            ->assertJsonPath('count', 1)
+            ->assertJsonPath('subtotal', 350000)
+            ->assertJsonPath('remaining_for_freeship', 149000);
     }
 
     private function createCustomer(string $email, string $name = 'Khách Hàng Test'): TaiKhoan

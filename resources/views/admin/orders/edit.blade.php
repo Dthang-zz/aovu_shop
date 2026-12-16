@@ -44,11 +44,13 @@
                             <label for="trang_thai">Trạng thái tiếp theo</label>
                             <select name="trang_thai" id="trang_thai" class="form-control @error('trang_thai') is-invalid @enderror" required>
                                 @foreach ($allowedStatuses as $status)
-                                    <option value="{{ $status }}" @selected((string) old('trang_thai') === (string) $status)>{{ $statuses[$status] }}</option>
+                                    <option value="{{ $status }}" @selected((string) old('trang_thai') === (string) $status)>
+                                        {{ $status === \App\Models\Order::STATUS_COMPLETED ? 'Giao thành công (Hoàn thành)' : $statuses[$status] }}
+                                    </option>
                                 @endforeach
                             </select>
                             @error('trang_thai')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                            <small class="form-text text-muted">Chuyển sang Hoàn thành sẽ ghi nhận đã thanh toán; Hủy đơn sẽ hoàn lại tồn kho.</small>
+                            <small class="form-text text-muted">Chuyển sang <strong>Giao thành công (Hoàn thành)</strong> sẽ ghi nhận đã thanh toán &amp; cộng điểm thưởng; <strong>Đã hủy</strong> sẽ hoàn lại tồn kho (và hoàn tiền vào ví nếu đã thanh toán).</small>
                         </div>
                         <div class="form-group mb-0">
                             <label for="ghi_chu">Ghi chú xử lý</label>

@@ -765,6 +765,9 @@
                                 @elseif($product->noi_bat)
                                     <span class="shop-badge">NỔI BẬT</span>
                                 @endif
+                                <button type="button" class="aovu-qv-trigger" data-quick-view="{{ $product->id }}">
+                                    + Xem nhanh / Thêm vào giỏ
+                                </button>
                             </a>
                             <div class="shop-card-body">
                                 <p class="shop-card-category">{{ $product->category?->ten_danh_muc ?? 'Thời trang AOVU' }}

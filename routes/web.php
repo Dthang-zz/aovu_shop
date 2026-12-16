@@ -233,7 +233,14 @@ Route::post('/lien-he', [ContactController::class, 'store'])
     ->name('contact.store');
 Route::view('/chinh-sach', 'client.policies')->name('policies');
 Route::get('/shop', [StorefrontController::class, 'index'])->name('shop.products.index');
+Route::get('/shop/search-suggest', [StorefrontController::class, 'searchSuggest'])
+    ->middleware('throttle:90,1')
+    ->name('shop.search.suggest');
 Route::delete('/shop/search-history', [StorefrontController::class, 'clearSearchHistory'])->name('shop.search-history.clear');
+Route::get('/shop/{product}/quick-view', [StorefrontController::class, 'quickView'])
+    ->whereNumber('product')
+    ->middleware('throttle:90,1')
+    ->name('shop.products.quick-view');
 Route::get('/shop/{product}', [StorefrontController::class, 'show'])
     ->whereNumber('product')
     ->name('shop.products.show');
@@ -253,6 +260,9 @@ Route::post('/yeu-thich/{product}/toggle', [WishlistController::class, 'toggle']
     ->middleware('throttle:60,1')
     ->name('wishlist.toggle');
 Route::post('/cart/items', [StorefrontController::class, 'addToCart'])->name('shop.cart.items.store');
+Route::get('/cart/mini', [StorefrontController::class, 'miniCart'])
+    ->middleware('throttle:90,1')
+    ->name('shop.cart.mini');
 Route::get('/cart', [StorefrontController::class, 'cart'])->name('shop.cart');
 Route::patch('/cart/items/{item}', [StorefrontController::class, 'updateCart'])->name('shop.cart.items.update');
 Route::patch('/cart/items/{item}/selection', [StorefrontController::class, 'updateCartSelection'])->name('shop.cart.items.selection');

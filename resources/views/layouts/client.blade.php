@@ -644,6 +644,11 @@
 </head>
 
 <body>
+    <div class="aovu-announce">
+        <span>🚚 <strong>Freeship</strong> cho đơn từ 499.000₫</span>
+        <span>🔄 Đổi trả linh hoạt trong <strong>7 ngày</strong></span>
+        <span>⭐ Tích điểm đổi quà &amp; thanh toán <strong>Ví AOVU</strong></span>
+    </div>
     <header class="aovu-header">
         <a class="aovu-brand" href="{{ route('home') }}" aria-label="AOVU trang chủ">
             <svg class="aovu-brand-mark" viewBox="0 0 40 30" fill="none" aria-hidden="true">
@@ -687,6 +692,7 @@
                 class="{{ request()->routeIs('contact*') ? 'active' : '' }}">LIÊN HỆ</a>
         </nav>
         <div class="aovu-actions">
+            <button type="button" class="aovu-action" id="aovuSearchOpen" title="Tìm kiếm nhanh sản phẩm" style="padding:0 12px;">🔍 TÌM</button>
             <a class="aovu-action" href="{{ Route::has('wishlist.index') ? route('wishlist.index') : '#' }}" title="Sản phẩm yêu thích">♡ YÊU THÍCH</a>
             @auth
                 <div class="aovu-account-dropdown" id="aovuNotifWrap">
@@ -732,7 +738,10 @@
                 <a class="aovu-action account" href="{{ route('login') }}">ĐĂNG NHẬP</a>
                 <a class="aovu-action aovu-register-link" href="{{ route('register') }}">ĐĂNG KÝ</a>
             @endauth
-            <a class="aovu-action aovu-cart" href="{{ route('shop.cart') }}">GIỎ HÀNG</a>
+            <a class="aovu-action aovu-cart" href="{{ route('shop.cart') }}" style="position:relative;gap:6px;">
+                GIỎ HÀNG
+                <span id="aovuHeaderCartCount" style="display:none;min-width:19px;height:19px;padding:0 5px;border-radius:999px;background:#ef4444;color:#fff;font-size:10px;font-weight:700;align-items:center;justify-content:center;">0</span>
+            </a>
             <button class="aovu-menu-button" type="button" aria-label="Mở menu" aria-expanded="false"
                 aria-controls="aovuMobileNav">
                 <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -908,6 +917,7 @@
             setInterval(pollNotifications, 20000);
         });
     </script>
+    @include('client.partials.canifa-ux')
     @stack('scripts')
 </body>
 

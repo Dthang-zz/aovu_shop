@@ -79,9 +79,21 @@ class Order extends Model
     public static function allowedNextStatuses(int $status): array
     {
         return match ($status) {
-            self::STATUS_PENDING => [self::STATUS_PROCESSING, self::STATUS_CANCELLED],
-            self::STATUS_PROCESSING => [self::STATUS_SHIPPING, self::STATUS_CANCELLED],
-            self::STATUS_SHIPPING => [self::STATUS_COMPLETED],
+            self::STATUS_PENDING => [
+                self::STATUS_PROCESSING,
+                self::STATUS_SHIPPING,
+                self::STATUS_COMPLETED,
+                self::STATUS_CANCELLED,
+            ],
+            self::STATUS_PROCESSING => [
+                self::STATUS_SHIPPING,
+                self::STATUS_COMPLETED,
+                self::STATUS_CANCELLED,
+            ],
+            self::STATUS_SHIPPING => [
+                self::STATUS_COMPLETED,
+                self::STATUS_CANCELLED,
+            ],
             default => [],
         };
     }

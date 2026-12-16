@@ -716,11 +716,12 @@
                     </form>
                     <a class="aovu-product-card aovu-scroll-reveal" data-reveal
                         href="{{ route('shop.products.show', $product) }}">
-                        <div class="aovu-product-image">
+                        <div class="aovu-product-image" style="position:relative">
                             @if ($productImageUrl)
                             <img src="{{ $productImageUrl }}" alt="{{ $product->ten_san_pham }}" loading="lazy">@else<div
                                     class="aovu-product-placeholder">Hình ảnh sản phẩm<br>AOVU</div>
                             @endif
+                            <button type="button" class="aovu-qv-trigger" data-quick-view="{{ $product->id }}">+ Xem nhanh / Thêm vào giỏ</button>
                         </div>
                         <div class="aovu-product-meta">
                             <h3>{{ $product->ten_san_pham }}</h3>
@@ -773,11 +774,12 @@
                     </form>
                     <a class="aovu-product-card aovu-scroll-reveal" data-reveal
                         href="{{ route('shop.products.show', $product) }}">
-                        <div class="aovu-product-image">
+                        <div class="aovu-product-image" style="position:relative">
                             @if ($productImage)
                             <img src="{{ $productImageUrl }}" alt="{{ $product->ten_san_pham }}" loading="lazy">@else<div
                                     class="aovu-product-placeholder">Hình ảnh sản phẩm<br>AOVU</div>
                             @endif
+                            <button type="button" class="aovu-qv-trigger" data-quick-view="{{ $product->id }}">+ Xem nhanh / Thêm vào giỏ</button>
                         </div>
                         <div class="aovu-product-meta">
                             <h3>{{ $product->ten_san_pham }}</h3>
