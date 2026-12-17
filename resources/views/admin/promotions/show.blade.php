@@ -34,7 +34,7 @@
                 <dd class="col-sm-9">{{ $promotion->ten_chuong_trinh }}</dd>
 
                 <dt class="col-sm-3">Mức giảm</dt>
-                <dd class="col-sm-9">{{ rtrim(rtrim(number_format((float) $promotion->phan_tram_giam, 2, ',', '.'), '0'), ',') }}%</dd>
+                <dd class="col-sm-9">{{ $promotion->formattedDiscount() }}</dd>
 
                 <dt class="col-sm-3">Bắt đầu</dt>
                 <dd class="col-sm-9">{{ $promotion->ngay_bat_dau->format('d/m/Y H:i') }}</dd>

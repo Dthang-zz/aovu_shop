@@ -42,6 +42,10 @@ class CustomerOrderService
                 'label' => 'Đã hủy',
                 'statuses' => [Order::STATUS_CANCELLED],
             ],
+            'returns' => [
+                'label' => 'Đổi / Trả',
+                'statuses' => [Order::STATUS_PARTIAL_RETURN, Order::STATUS_RETURNED],
+            ],
         ];
     }
 
@@ -82,6 +86,18 @@ class CustomerOrderService
             '4', 'cancelled' => [
                 'active_tab' => 'cancelled',
                 'statuses' => [Order::STATUS_CANCELLED],
+            ],
+            '5', 'partial_return' => [
+                'active_tab' => 'returns',
+                'statuses' => [Order::STATUS_PARTIAL_RETURN],
+            ],
+            '6', 'returned' => [
+                'active_tab' => 'returns',
+                'statuses' => [Order::STATUS_RETURNED],
+            ],
+            'returns' => [
+                'active_tab' => 'returns',
+                'statuses' => [Order::STATUS_PARTIAL_RETURN, Order::STATUS_RETURNED],
             ],
             default => ['active_tab' => 'all', 'statuses' => null],
         };
@@ -678,6 +694,7 @@ class CustomerOrderService
             'shipping' => (int) $rawCounts->get(Order::STATUS_SHIPPING, 0),
             'completed' => (int) $rawCounts->get(Order::STATUS_COMPLETED, 0),
             'cancelled' => (int) $rawCounts->get(Order::STATUS_CANCELLED, 0),
+            'returns' => (int) ($rawCounts->get(Order::STATUS_PARTIAL_RETURN, 0) + $rawCounts->get(Order::STATUS_RETURNED, 0)),
         ];
     }
 

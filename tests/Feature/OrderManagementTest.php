@@ -263,6 +263,28 @@ class OrderManagementTest extends TestCase
         $this->assertDatabaseHas('san_phams', ['id' => 10, 'so_luong_ton' => 5]);
     }
 
+    public function test_admin_dashboard_latest_orders_displays_partial_return_and_returned_status_badges(): void
+    {
+        $this->createOrder([
+            'ma_don_hang' => 'ORD-DASH-PARTIAL',
+            'trang_thai' => Order::STATUS_PARTIAL_RETURN,
+            'trang_thai_thanh_toan' => Order::PAYMENT_PAID,
+        ]);
+        $this->createOrder([
+            'ma_don_hang' => 'ORD-DASH-RETURNED',
+            'trang_thai' => Order::STATUS_RETURNED,
+            'trang_thai_thanh_toan' => Order::PAYMENT_REFUNDED,
+        ]);
+
+        $this->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertSee('ORD-DASH-PARTIAL')
+            ->assertSee('ORD-DASH-RETURNED')
+            ->assertSee('Trả hàng một phần')
+            ->assertSee('Đã trả hàng / Hoàn tiền')
+            ->assertDontSee('Không xác định');
+    }
+
     private function createOrder(array $attributes = []): int
     {
         return DB::table('don_hangs')->insertGetId(array_merge([

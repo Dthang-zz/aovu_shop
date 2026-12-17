@@ -968,12 +968,19 @@ class ClientExtensionsTest extends TestCase
             'value' => 'AOVU Shop Pro',
         ]);
 
-        // Admin can update a pending order directly to Shipping (Đang giao) and then Completed (Giao thành công)
+        // Admin updates a pending order step-by-step: Processing -> Shipping -> Completed
         $this->actingAs($admin)
             ->get(route('admin.orders.edit', $orderId))
             ->assertOk()
-            ->assertSee('Đang giao')
-            ->assertSee('Giao thành công (Hoàn thành)');
+            ->assertSee('Đang xử lý')
+            ->assertSee('Đã hủy');
+
+        $this->actingAs($admin)
+            ->put(route('admin.orders.update', $orderId), [
+                'trang_thai' => Order::STATUS_PROCESSING,
+                'ghi_chu' => 'Đã xác nhận đơn hàng',
+            ])
+            ->assertRedirect(route('admin.orders.show', $orderId));
 
         $this->actingAs($admin)
             ->put(route('admin.orders.update', $orderId), [

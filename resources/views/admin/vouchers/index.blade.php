@@ -1,4 +1,4 @@
-﻿@extends('layouts.admin')
+@extends('layouts.admin')
 
 @section('title', 'Quản lý mã giảm giá')
 @section('page-heading', 'Quản lý mã giảm giá')
@@ -131,10 +131,15 @@
                                     @endif
                                 </td>
                                 <td>{{ $voucher->discountTypeLabel() }}</td>
-                                <td class="font-weight-bold">{{ $voucher->formattedDiscount() }}</td>
+                                <td class="font-weight-bold">
+                                    {{ $voucher->formattedDiscount() }}
+                                    @if ($voucher->formattedMaxDiscount())
+                                        <div class="small text-muted font-weight-normal">Tối đa {{ $voucher->formattedMaxDiscount() }}</div>
+                                    @endif
+                                </td>
                                 <td>
                                     @if ($voucher->don_toi_thieu)
-                                        ₫ {{ number_format($voucher->don_toi_thieu) }}
+                                        {{ number_format($voucher->don_toi_thieu, 0, ',', '.') }} đ
                                     @else
                                         <span class="text-muted">—</span>
                                     @endif

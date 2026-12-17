@@ -18,6 +18,8 @@ class DonHang extends Model
     public const STATUS_SHIPPING = 2; // Đang giao hàng
     public const STATUS_COMPLETED = 3; // Đã hoàn thành
     public const STATUS_CANCELLED = 4; // Đã hủy
+    public const STATUS_PARTIAL_RETURN = 5; // Trả hàng một phần
+    public const STATUS_RETURNED = 6; // Đã trả hàng / Hoàn tiền
 
     // Trạng thái thanh toán
     public const PAYMENT_UNPAID = 0; // Chưa thanh toán
@@ -74,6 +76,8 @@ class DonHang extends Model
             self::STATUS_SHIPPING => 'Đang giao hàng',
             self::STATUS_COMPLETED => 'Hoàn thành',
             self::STATUS_CANCELLED => 'Đã hủy',
+            self::STATUS_PARTIAL_RETURN => 'Trả hàng một phần',
+            self::STATUS_RETURNED => 'Đã trả hàng / Hoàn tiền',
         ];
     }
 
@@ -85,6 +89,8 @@ class DonHang extends Model
             self::STATUS_SHIPPING => 'primary',
             self::STATUS_COMPLETED => 'success',
             self::STATUS_CANCELLED => 'danger',
+            self::STATUS_PARTIAL_RETURN => 'warning',
+            self::STATUS_RETURNED => 'dark',
         ];
     }
 
