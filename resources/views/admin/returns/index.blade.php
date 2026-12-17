@@ -80,8 +80,9 @@
                         <option value="1" @selected(request('type')==='1' )>Đổi hàng</option>
                         <option value="2" @selected(request('type')==='2' )>Trả hàng</option>
                     </select>
-                    <select name="status" class="form-control form-control-sm mr-2 mb-1" style="max-width: 175px" aria-label="Lọc trạng thái" onchange="this.form.requestSubmit()">
+                    <select name="status" class="form-control form-control-sm mr-2 mb-1" style="max-width: 195px" aria-label="Lọc trạng thái" onchange="this.form.requestSubmit()">
                         <option value="">Tất cả trạng thái</option>
+                        <option value="open" @selected(request('status') === 'open')>Chưa xử lý (Tất cả phiếu mở)</option>
                         @foreach ($statuses as $status => $label)
                         <option value="{{ $status }}" @selected((string) request('status')===(string) $status)>{{ $label }}</option>
                         @endforeach

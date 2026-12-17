@@ -189,6 +189,21 @@ class ReturnRequest extends Model
     }
 
     /**
+     * @return array<int, int>
+     */
+    public static function pendingQueueStatuses(): array
+    {
+        return [
+            self::STATUS_PENDING,
+            self::STATUS_PROCESSING,
+            self::STATUS_APPROVED,
+            self::STATUS_AWAITING_RETURN,
+            self::STATUS_RETURN_RECEIVED,
+            self::STATUS_INSPECTED,
+        ];
+    }
+
+    /**
      * Amount the customer actually paid for the returned units: the sale price minus their share of the order voucher.
      */
     public static function refundableAmount(int $unitPrice, int $quantity, int $orderVoucherDiscount, int $orderSubtotal): int
@@ -199,5 +214,69 @@ class ReturnRequest extends Model
             : 0;
 
         return max(0, $itemsValue - min($itemsValue, $voucherShare));
+    }
+
+    /**
+     * Synchronize the parent order status after a return request is refunded/completed.
+     */
+    public static function syncOrderReturnStatus(int $orderId, ?int $actorId = null): void
+    {
+        if (! Schema::hasTable('don_hangs') || ! Schema::hasTable('chi_tiet_don_hangs')) {
+            return;
+        }
+
+        $order = DB::table('don_hangs')->where('id', $orderId)->first(['id', 'trang_thai', 'trang_thai_thanh_toan']);
+        if ($order === null) {
+            return;
+        }
+
+        $totalPurchasedQty = (int) DB::table('chi_tiet_don_hangs')
+            ->where('don_hang_id', $orderId)
+            ->sum('so_luong');
+
+        if ($totalPurchasedQty <= 0) {
+            return;
+        }
+
+        $totalReturnedQty = (int) DB::table('yeu_cau_doi_tras')
+            ->where('don_hang_id', $orderId)
+            ->where('loai_yeu_cau', self::TYPE_RETURN)
+            ->whereIn('trang_thai', [self::STATUS_REFUNDED, self::STATUS_COMPLETED])
+            ->sum('so_luong');
+
+        if ($totalReturnedQty <= 0) {
+            return;
+        }
+
+        $targetStatus = $totalReturnedQty >= $totalPurchasedQty
+            ? Order::STATUS_RETURNED
+            : Order::STATUS_PARTIAL_RETURN;
+
+        $updates = [];
+        if ((int) $order->trang_thai !== $targetStatus) {
+            $updates['trang_thai'] = $targetStatus;
+        }
+
+        if ($targetStatus === Order::STATUS_RETURNED
+            && Schema::hasColumn('don_hangs', 'trang_thai_thanh_toan')
+            && (int) $order->trang_thai_thanh_toan !== Order::PAYMENT_REFUNDED) {
+            $updates['trang_thai_thanh_toan'] = Order::PAYMENT_REFUNDED;
+        }
+
+        if ($updates !== []) {
+            DB::table('don_hangs')->where('id', $orderId)->update($updates);
+
+            if (isset($updates['trang_thai']) && Schema::hasTable('lich_su_trang_thai_don_hangs')) {
+                DB::table('lich_su_trang_thai_don_hangs')->insert([
+                    'don_hang_id' => $orderId,
+                    'trang_thai' => $targetStatus,
+                    'ghi_chu' => $targetStatus === Order::STATUS_RETURNED
+                        ? 'Đã hoàn tất trả toàn bộ sản phẩm trong đơn hàng.'
+                        : 'Đã hoàn tiền trả hàng một phần ('.$totalReturnedQty.'/'.$totalPurchasedQty.' sản phẩm).',
+                    'nguoi_cap_nhat_id' => $actorId,
+                    'ngay_cap_nhat' => now(),
+                ]);
+            }
+        }
     }
 }

@@ -11,6 +11,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
@@ -185,7 +186,7 @@ class OrderController extends Controller
                     'don_hang_id' => $record->getKey(),
                     'trang_thai' => $targetStatus,
                     'ghi_chu' => trim((string) ($data['ghi_chu'] ?? '')) ?: null,
-                    'nguoi_cap_nhat_id' => null,
+                    'nguoi_cap_nhat_id' => Auth::id(),
                     'ngay_cap_nhat' => now(),
                 ]);
             }
