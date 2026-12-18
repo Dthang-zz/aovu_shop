@@ -171,6 +171,54 @@ class NewsManagementTest extends TestCase
         $this->get(route('news.show', $hiddenArticle->slug))->assertNotFound();
     }
 
+    public function test_public_news_filters_articles_by_keyword_category_and_sort_order(): void
+    {
+        $category = NewsCategory::create([
+            'name' => 'Cẩm nang',
+            'slug' => 'cam-nang',
+            'is_active' => true,
+        ]);
+        $otherCategory = NewsCategory::create([
+            'name' => 'Phong cách',
+            'slug' => 'phong-cach',
+            'is_active' => true,
+        ]);
+
+        $olderArticle = $this->createArticle($category, [
+            'title' => 'Bảng size quần áo',
+            'slug' => 'bang-size-quan-ao',
+            'status' => NewsArticle::STATUS_PUBLISHED,
+            'published_at' => now()->subDays(2),
+        ]);
+        $newerArticle = $this->createArticle($category, [
+            'title' => 'Chọn size áo basic',
+            'slug' => 'chon-size-ao-basic',
+            'status' => NewsArticle::STATUS_PUBLISHED,
+            'published_at' => now()->subDay(),
+        ]);
+        $this->createArticle($otherCategory, [
+            'title' => 'Bảng size áo khoác',
+            'slug' => 'bang-size-ao-khoac',
+            'status' => NewsArticle::STATUS_PUBLISHED,
+            'published_at' => now(),
+        ]);
+
+        $response = $this->get(route('news.index', [
+            'category' => $category->slug,
+            'q' => 'size',
+            'sort' => 'oldest',
+        ]))
+            ->assertOk()
+            ->assertSee($olderArticle->title)
+            ->assertSee($newerArticle->title)
+            ->assertDontSee('Bảng size áo khoác');
+
+        $this->assertLessThan(
+            strpos($response->getContent(), $newerArticle->title),
+            strpos($response->getContent(), $olderArticle->title)
+        );
+    }
+
     public function test_public_news_renders_safe_article_formatting_and_removes_unsafe_markup(): void
     {
         Storage::fake('public');

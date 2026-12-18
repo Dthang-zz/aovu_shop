@@ -10,24 +10,39 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class NewsController extends Controller
 {
     public function index(Request $request): View
     {
-        $categorySlug = $request->query('category');
+        $filters = $request->validate([
+            'category' => ['nullable', 'string', 'max:255'],
+            'q' => ['nullable', 'string', 'max:255'],
+            'sort' => ['nullable', Rule::in(['newest', 'oldest'])],
+        ]);
+        $categorySlug = $filters['category'] ?? null;
+        $searchQuery = trim($filters['q'] ?? '');
+        $sortOrder = $filters['sort'] ?? 'newest';
+
         $articles = NewsArticle::query()
             ->with('category')
             ->where('status', NewsArticle::STATUS_PUBLISHED)
             ->whereNotNull('published_at')
             ->where('published_at', '<=', now())
+            ->when($searchQuery, function (Builder $query, string $search): void {
+                $query->where(function (Builder $searchQuery) use ($search): void {
+                    $searchQuery->where('title', 'like', "%{$search}%")
+                        ->orWhere('excerpt', 'like', "%{$search}%");
+                });
+            })
             ->when($categorySlug, function (Builder $query, string $slug): void {
                 $query->whereHas('category', fn (Builder $categoryQuery) => $categoryQuery
                     ->where('slug', $slug)
                     ->where('is_active', true));
             })
-            ->orderByDesc('published_at')
+            ->orderBy('published_at', $sortOrder === 'oldest' ? 'asc' : 'desc')
             ->paginate(12)
             ->withQueryString();
 
@@ -35,6 +50,8 @@ class NewsController extends Controller
             'articles' => $articles,
             'categories' => NewsCategory::query()->where('is_active', true)->orderBy('name')->get(),
             'selectedCategory' => $categorySlug,
+            'searchQuery' => $searchQuery,
+            'sortOrder' => $sortOrder,
         ]);
     }
 
