@@ -19,11 +19,28 @@
 @endphp
 <div class="product-detail-wrap">
     <div class="product-detail-grid">
-        <div class="product-gallery">
-            @if($mainImageUrl)
-                <img src="{{ $mainImageUrl }}" alt="{{ $product->ten_san_pham }}" class="product-main-image">
-            @else
-                <div class="product-image-empty">Chưa có hình ảnh sản phẩm</div>
+        <div class="product-gallery-col">
+            <div class="product-gallery">
+                @if (!empty($galleryImages))
+                    <img src="{{ $galleryImages[0] }}" alt="{{ $product->ten_san_pham }}" class="product-main-image" id="product-main-image">
+                @elseif($mainImageUrl)
+                    <img src="{{ $mainImageUrl }}" alt="{{ $product->ten_san_pham }}" class="product-main-image" id="product-main-image">
+                @else
+                    <div class="product-image-empty">Chưa có hình ảnh sản phẩm</div>
+                @endif
+            </div>
+            @if (!empty($galleryImages) && count($galleryImages) > 1)
+                <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px" id="product-thumb-strip" role="list" aria-label="Thư viện ảnh sản phẩm">
+                    @foreach ($galleryImages as $idx => $imgUrl)
+                        <button type="button"
+                            class="product-thumb-btn {{ $idx === 0 ? 'is-active' : '' }}"
+                            data-gallery-src="{{ $imgUrl }}"
+                            aria-label="Xem ảnh {{ $idx + 1 }}"
+                            style="width:72px;height:72px;padding:0;border-radius:12px;overflow:hidden;border:2px solid {{ $idx === 0 ? '#1954ed' : '#e2e8f0' }};background:#f6f7fa;cursor:pointer">
+                            <img src="{{ $imgUrl }}" alt="{{ $product->ten_san_pham }} - ảnh {{ $idx + 1 }}" style="width:100%;height:100%;object-fit:cover">
+                        </button>
+                    @endforeach
+                </div>
             @endif
         </div>
         <div class="product-info">
@@ -131,7 +148,85 @@
             <p style="color:#7d8798;font-size:14px;margin:10px 0 0">Sản phẩm chưa có đánh giá nào. Sau khi nhận hàng, bạn có thể đánh giá sản phẩm trong mục Lịch sử đơn hàng.</p>
         @endif
     </section>
+
+    @if (($comboProducts ?? collect())->isNotEmpty())
+        <section class="product-extra" aria-labelledby="combo-products-heading">
+            <h2 id="combo-products-heading">Combo thường mua kèm &amp; Gợi ý phối đồ</h2>
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:18px;margin-top:18px">
+                @foreach ($comboProducts as $combo)
+                    @php
+                        $cQuote = $comboQuotes[$combo->id] ?? ['sale_price' => (int) $combo->gia_san_pham, 'original_price' => (int) $combo->gia_san_pham];
+                        $cImg = $combo->images->first()?->link_hinh_anh ?: $combo->hinh_anh;
+                        $cImgUrl = $cImg ? (\Illuminate\Support\Str::startsWith($cImg, ['http://', 'https://']) ? $cImg : \Illuminate\Support\Facades\Storage::url($cImg)) : null;
+                    @endphp
+                    <a href="{{ route('shop.products.show', $combo) }}" style="display:flex;flex-direction:column;background:#fff;border:1px solid #e8edf5;border-radius:14px;overflow:hidden;color:inherit">
+                        <div style="height:220px;background:#f5f7fb;overflow:hidden">
+                            @if ($cImgUrl)
+                                <img src="{{ $cImgUrl }}" alt="{{ $combo->ten_san_pham }}" loading="lazy" style="width:100%;height:100%;object-fit:cover">
+                            @endif
+                        </div>
+                        <div style="padding:14px;display:flex;flex-direction:column;gap:6px;flex:1">
+                            <span style="font-size:11px;font-weight:700;color:#164de0">PHỐI CÙNG SẢN PHẨM NÀY</span>
+                            <strong style="font-size:14px;line-height:1.45;color:#172033">{{ $combo->ten_san_pham }}</strong>
+                            <div style="margin-top:auto;font-size:15px;font-weight:700;color:#172033">
+                                {{ number_format((int) $cQuote['sale_price'], 0, ',', '.') }}₫
+                                @if ((int) $cQuote['sale_price'] < (int) $cQuote['original_price'])
+                                    <span style="font-size:12px;color:#94a3b8;text-decoration:line-through;margin-left:6px">{{ number_format((int) $cQuote['original_price'], 0, ',', '.') }}₫</span>
+                                @endif
+                            </div>
+                        </div>
+                    </a>
+                @endforeach
+            </div>
+        </section>
+    @endif
+
+    @if (($relatedProducts ?? collect())->isNotEmpty())
+        <section class="product-extra" aria-labelledby="related-products-heading">
+            <h2 id="related-products-heading">Sản phẩm liên quan</h2>
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:18px;margin-top:18px">
+                @foreach ($relatedProducts as $rel)
+                    @php
+                        $rQuote = $relatedQuotes[$rel->id] ?? ['sale_price' => (int) $rel->gia_san_pham, 'original_price' => (int) $rel->gia_san_pham];
+                        $rImg = $rel->images->first()?->link_hinh_anh ?: $rel->hinh_anh;
+                        $rImgUrl = $rImg ? (\Illuminate\Support\Str::startsWith($rImg, ['http://', 'https://']) ? $rImg : \Illuminate\Support\Facades\Storage::url($rImg)) : null;
+                    @endphp
+                    <a href="{{ route('shop.products.show', $rel) }}" style="display:flex;flex-direction:column;background:#fff;border:1px solid #e8edf5;border-radius:14px;overflow:hidden;color:inherit">
+                        <div style="height:220px;background:#f5f7fb;overflow:hidden">
+                            @if ($rImgUrl)
+                                <img src="{{ $rImgUrl }}" alt="{{ $rel->ten_san_pham }}" loading="lazy" style="width:100%;height:100%;object-fit:cover">
+                            @endif
+                        </div>
+                        <div style="padding:14px;display:flex;flex-direction:column;gap:6px;flex:1">
+                            <strong style="font-size:14px;line-height:1.45;color:#172033">{{ $rel->ten_san_pham }}</strong>
+                            <div style="margin-top:auto;font-size:15px;font-weight:700;color:#172033">
+                                {{ number_format((int) $rQuote['sale_price'], 0, ',', '.') }}₫
+                                @if ((int) $rQuote['sale_price'] < (int) $rQuote['original_price'])
+                                    <span style="font-size:12px;color:#94a3b8;text-decoration:line-through;margin-left:6px">{{ number_format((int) $rQuote['original_price'], 0, ',', '.') }}₫</span>
+                                @endif
+                            </div>
+                        </div>
+                    </a>
+                @endforeach
+            </div>
+        </section>
+    @endif
 </div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const mainImg = document.getElementById('product-main-image');
+    const thumbs = document.querySelectorAll('[data-gallery-src]');
+    if (mainImg && thumbs.length > 0) {
+        thumbs.forEach(btn => {
+            btn.addEventListener('click', function () {
+                mainImg.src = this.dataset.gallerySrc;
+                thumbs.forEach(t => { t.style.borderColor = '#e2e8f0'; });
+                this.style.borderColor = '#1954ed';
+            });
+        });
+    }
+});
+</script>
 <style>
 .product-detail-wrap{max-width:1240px;margin:30px auto 70px;padding:0 24px;color:#182033}.product-detail-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(420px,.95fr);gap:clamp(32px,6vw,88px);align-items:start}.product-gallery{background:#f6f7fa;border-radius:22px;min-height:540px;display:flex;align-items:center;justify-content:center;overflow:hidden}.product-main-image{width:100%;height:600px;object-fit:contain;mix-blend-mode:multiply}.product-image-empty{width:100%;min-height:400px;display:grid;place-items:center;color:#9aa3b2;font-size:14px}.product-kicker{font-size:11px;letter-spacing:.14em;color:#7d8798;text-transform:uppercase;margin:8px 0 12px}.product-info h1{font:500 clamp(30px,3.5vw,46px) 'Playfair Display',serif;margin:0 0 12px;color:#111827}.product-meta{display:flex;align-items:center;gap:12px;flex-wrap:wrap;color:#8992a1;font-size:12px}.stars{color:#f2a900;letter-spacing:2px}.product-price{font-size:28px;font-weight:700;margin-top:22px;color:#172033}.product-old-price{font-size:12px;color:#929aaa;margin-top:4px}.product-stock{font-size:13px;color:#687386;margin:16px 0}.product-stock strong{color:#16865b}.product-description{font-size:14px;line-height:1.8;color:#697386;padding-bottom:20px;border-bottom:1px solid #edf0f5}.variant-panel{border-top:1px solid #edf0f5;margin-top:22px;padding-top:20px}.variant-panel-heading{display:flex;justify-content:space-between;gap:12px;font-size:13px;margin-bottom:18px}.variant-panel-heading span,.quantity-row>span{color:#8b94a4;font-size:12px}.variant-group{margin:0 0 20px}.variant-group-title{font-size:13px;font-weight:700;margin-bottom:10px;color:#30394a}.variant-options{display:flex;flex-wrap:wrap;gap:9px}.variant-option{border:1px solid #dfe5ef;background:#fff;border-radius:9px;padding:10px 16px;color:#596579;font-size:13px;min-width:54px;transition:.18s}.variant-option:hover{border-color:#2358e8;color:#2358e8}.variant-option.selected{background:#edf3ff;border:1.5px solid #2358e8;color:#164bd7;font-weight:700}.variant-option.unavailable{opacity:.3;text-decoration:line-through;cursor:not-allowed}.variant-selected{background:#f7f9fc;border-radius:10px;padding:12px 14px;color:#7b8494;font-size:12px;margin:4px 0 18px}.quantity-row{display:flex;align-items:center;gap:16px;border-top:1px solid #edf0f5;padding:20px 0;margin-top:8px}.quantity-row label{font-size:13px;font-weight:700}.quantity-control{display:flex;align-items:center;border:1px solid #e2e7f0;border-radius:30px;overflow:hidden}.quantity-control button{border:0;background:#f5f7fb;width:34px;height:34px;color:#485469;font-size:18px}.quantity-control input{width:42px;height:34px;border:0;text-align:center;outline:none;font-size:13px;-moz-appearance:textfield}.quantity-control input::-webkit-inner-spin-button{display:none}.product-actions{display:flex;gap:10px;margin-top:10px}.btn-add,.btn-back{min-height:48px;border-radius:30px;display:flex;align-items:center;justify-content:center;padding:0 22px;font-size:12px;font-weight:700;letter-spacing:.03em}.btn-add{flex:1;background:#1954ed;color:white;border:1px solid #1954ed}.btn-add:disabled{opacity:.45;cursor:not-allowed}.btn-back{border:1px solid #dfe5ef;color:#526078}.variant-error{color:#d13d4b;font-size:12px}.product-extra{border-top:1px solid #edf0f5;margin-top:70px;padding-top:28px}.product-extra h2{font:500 26px 'Playfair Display',serif}.product-extra-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.product-extra-grid div{background:#f7f8fb;border-radius:12px;padding:18px}.product-extra-grid span,.product-extra-grid strong{display:block}.product-extra-grid span{font-size:11px;color:#8992a1;margin-bottom:8px}.product-extra-grid strong{font-size:13px;font-weight:600;line-height:1.6}@media(max-width:800px){.product-detail-grid{grid-template-columns:1fr}.product-gallery{min-height:340px}.product-main-image{height:390px}.product-info{min-width:0}.product-extra-grid{grid-template-columns:1fr}.product-actions{flex-direction:column}.btn-add,.btn-back{width:100%}}
 </style>

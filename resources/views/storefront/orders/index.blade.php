@@ -206,6 +206,7 @@
                 </div>
 
                 @php
+                    $orderStatus = (int) ($order->trang_thai ?? \App\Models\Order::STATUS_PENDING);
                     $progressStep = (int) ($order->progress_step ?? 0);
                     $steps = [
                         1 => 'Chờ xác nhận',
@@ -229,6 +230,14 @@
                                 <span>{{ $stepLabel }}</span>
                             </div>
                         @endforeach
+                    </div>
+                @elseif ($orderStatus === \App\Models\Order::STATUS_PARTIAL_RETURN)
+                    <div class="alert alert-info border py-2 px-3 small mb-3">
+                        <i class="fas fa-undo mr-1"></i>Đơn hàng đã được hoàn trả một phần.
+                    </div>
+                @elseif ($orderStatus === \App\Models\Order::STATUS_RETURNED)
+                    <div class="alert alert-secondary border py-2 px-3 small mb-3">
+                        <i class="fas fa-undo-alt mr-1"></i>Đơn hàng đã được trả hàng và hoàn tiền.
                     </div>
                 @else
                     <div class="alert alert-light border py-2 px-3 small text-danger mb-3">

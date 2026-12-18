@@ -4,7 +4,9 @@ use App\Http\Controllers\AccountAddressController;
 use App\Http\Controllers\AccountOrderController;
 use App\Http\Controllers\Admin\BannerController;
 use App\Http\Controllers\Admin\CategoryController;
+use App\Http\Controllers\Admin\ContactMessageController as AdminContactMessageController;
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\LoyaltyController as AdminLoyaltyController;
 use App\Http\Controllers\Admin\NewsArticleController;
 use App\Http\Controllers\Admin\NewsCategoryController;
 use App\Http\Controllers\Admin\OrderController;
@@ -13,21 +15,27 @@ use App\Http\Controllers\Admin\PromotionController;
 use App\Http\Controllers\Admin\RefundWalletController;
 use App\Http\Controllers\Admin\ReturnRequestController;
 use App\Http\Controllers\Admin\ReviewController;
+use App\Http\Controllers\Admin\SearchAnalyticsController;
+use App\Http\Controllers\Admin\SettingController;
 use App\Http\Controllers\Admin\SupportChatController as AdminSupportChatController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\VoucherController;
+use App\Http\Controllers\Admin\WalletController as AdminWalletController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\LoyaltyController;
 use App\Http\Controllers\NewsController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PromotionPageController;
 use App\Http\Controllers\StorefrontController;
 use App\Http\Controllers\SupportChatController;
+use App\Http\Controllers\WalletController;
 use App\Http\Controllers\WishlistController;
 use App\Models\Banner;
 use App\Models\Category;
 use App\Models\NewsArticle;
 use App\Models\Product;
+use App\Services\ProductRecommendationService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
@@ -73,11 +81,29 @@ Route::middleware('auth')->group(function () {
         ->whereNumber('order')
         ->middleware('throttle:20,1')
         ->name('account.orders.reviews.store');
+    Route::post('/orders/{order}/returns', [AccountOrderController::class, 'storeReturnRequest'])
+        ->whereNumber('order')
+        ->middleware('throttle:15,1')
+        ->name('account.orders.returns.store');
 
     Route::get('/tich-diem', [LoyaltyController::class, 'index'])->name('loyalty.index');
     Route::post('/tich-diem/doi-qua', [LoyaltyController::class, 'redeem'])
         ->middleware('throttle:20,1')
         ->name('loyalty.redeem');
+
+    Route::get('/vi-tien', [WalletController::class, 'index'])->name('wallet.index');
+    Route::post('/vi-tien/nap-tien', [WalletController::class, 'topup'])
+        ->middleware('throttle:20,1')
+        ->name('wallet.topup');
+    Route::post('/vi-tien/pin', [WalletController::class, 'updatePin'])
+        ->middleware('throttle:10,1')
+        ->name('wallet.pin');
+
+    Route::post('/notifications/{notification}/read', [NotificationController::class, 'markRead'])
+        ->whereNumber('notification')
+        ->name('notifications.read');
+    Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead'])
+        ->name('notifications.read-all');
 });
 
 Route::get('/', function () {
@@ -167,7 +193,37 @@ Route::get('/', function () {
             ->get()
         : collect();
 
-    return view('client.home', compact('banners', 'homeCategories', 'latestProducts', 'bestSellingProducts', 'latestArticles'));
+    $featuredProducts = Product::query()
+        ->where('trang_thai', true)
+        ->where('noi_bat', true)
+        ->orderByDesc('da_ban')
+        ->orderByDesc('id')
+        ->limit(4)
+        ->get();
+
+    $promoProducts = Product::query()
+        ->where('trang_thai', true)
+        ->whereNotNull('gia_khuyen_mai')
+        ->where('gia_khuyen_mai', '>', 0)
+        ->whereColumn('gia_khuyen_mai', '<', 'gia_san_pham')
+        ->orderByDesc('noi_bat')
+        ->orderByDesc('id')
+        ->limit(4)
+        ->get();
+
+    $recommendedProducts = app(ProductRecommendationService::class)
+        ->personalizedRecommendations(request(), 4);
+
+    return view('client.home', compact(
+        'banners',
+        'homeCategories',
+        'latestProducts',
+        'bestSellingProducts',
+        'featuredProducts',
+        'promoProducts',
+        'recommendedProducts',
+        'latestArticles'
+    ));
 })->name('home');
 
 // Trang liên hệ & chính sách AOVU Shop
@@ -177,6 +233,14 @@ Route::post('/lien-he', [ContactController::class, 'store'])
     ->name('contact.store');
 Route::view('/chinh-sach', 'client.policies')->name('policies');
 Route::get('/shop', [StorefrontController::class, 'index'])->name('shop.products.index');
+Route::get('/shop/search-suggest', [StorefrontController::class, 'searchSuggest'])
+    ->middleware('throttle:90,1')
+    ->name('shop.search.suggest');
+Route::delete('/shop/search-history', [StorefrontController::class, 'clearSearchHistory'])->name('shop.search-history.clear');
+Route::get('/shop/{product}/quick-view', [StorefrontController::class, 'quickView'])
+    ->whereNumber('product')
+    ->middleware('throttle:90,1')
+    ->name('shop.products.quick-view');
 Route::get('/shop/{product}', [StorefrontController::class, 'show'])
     ->whereNumber('product')
     ->name('shop.products.show');
@@ -196,6 +260,9 @@ Route::post('/yeu-thich/{product}/toggle', [WishlistController::class, 'toggle']
     ->middleware('throttle:60,1')
     ->name('wishlist.toggle');
 Route::post('/cart/items', [StorefrontController::class, 'addToCart'])->name('shop.cart.items.store');
+Route::get('/cart/mini', [StorefrontController::class, 'miniCart'])
+    ->middleware('throttle:90,1')
+    ->name('shop.cart.mini');
 Route::get('/cart', [StorefrontController::class, 'cart'])->name('shop.cart');
 Route::patch('/cart/items/{item}', [StorefrontController::class, 'updateCart'])->name('shop.cart.items.update');
 Route::patch('/cart/items/{item}/selection', [StorefrontController::class, 'updateCartSelection'])->name('shop.cart.items.selection');
@@ -233,6 +300,10 @@ Route::get('/support-chat', [SupportChatController::class, 'index'])
 Route::post('/support-chat/messages', [SupportChatController::class, 'store'])
     ->middleware('throttle:30,1')
     ->name('support-chat.store');
+
+Route::get('/notifications/poll', [NotificationController::class, 'poll'])
+    ->middleware('throttle:60,1')
+    ->name('notifications.poll');
 
 Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::get('/admin', DashboardController::class)->name('admin.dashboard');
@@ -292,6 +363,9 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::get('/admin/orders/{order}', [OrderController::class, 'show'])
         ->whereNumber('order')
         ->name('admin.orders.show');
+    Route::get('/admin/orders/{order}/print', [OrderController::class, 'printInvoice'])
+        ->whereNumber('order')
+        ->name('admin.orders.print');
     Route::get('/admin/orders/{order}/edit', [OrderController::class, 'edit'])
         ->whereNumber('order')
         ->name('admin.orders.edit');
@@ -360,6 +434,33 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::post('/admin/finance/refunds/{returnRequest}/confirm-manual-payment', [RefundWalletController::class, 'confirmManualPayment'])
         ->whereNumber('returnRequest')
         ->name('admin.finance.refunds.confirm-manual-payment');
+
+    Route::get('/admin/wallets', [AdminWalletController::class, 'index'])->name('admin.wallets.index');
+    Route::patch('/admin/wallets/{wallet}/toggle-lock', [AdminWalletController::class, 'toggleLock'])
+        ->whereNumber('wallet')
+        ->name('admin.wallets.toggle-lock');
+    Route::post('/admin/wallets/{wallet}/adjust', [AdminWalletController::class, 'adjust'])
+        ->whereNumber('wallet')
+        ->name('admin.wallets.adjust');
+
+    Route::get('/admin/loyalty', [AdminLoyaltyController::class, 'index'])->name('admin.loyalty.index');
+    Route::post('/admin/loyalty', [AdminLoyaltyController::class, 'store'])->name('admin.loyalty.store');
+    Route::patch('/admin/loyalty/{reward}/toggle', [AdminLoyaltyController::class, 'toggle'])
+        ->whereNumber('reward')
+        ->name('admin.loyalty.toggle');
+    Route::delete('/admin/loyalty/{reward}', [AdminLoyaltyController::class, 'destroy'])
+        ->whereNumber('reward')
+        ->name('admin.loyalty.destroy');
+
+    Route::get('/admin/search-analytics', [SearchAnalyticsController::class, 'index'])->name('admin.search-analytics.index');
+
+    Route::get('/admin/contacts', [AdminContactMessageController::class, 'index'])->name('admin.contacts.index');
+    Route::patch('/admin/contacts/{contact}', [AdminContactMessageController::class, 'update'])
+        ->whereNumber('contact')
+        ->name('admin.contacts.update');
+
+    Route::get('/admin/settings', [SettingController::class, 'index'])->name('admin.settings.index');
+    Route::put('/admin/settings', [SettingController::class, 'update'])->name('admin.settings.update');
 
     Route::get('/admin/reviews', [ReviewController::class, 'index'])->name('admin.reviews.index');
     Route::get('/admin/reviews/{review}', [ReviewController::class, 'show'])

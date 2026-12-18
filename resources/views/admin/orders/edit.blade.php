@@ -20,7 +20,7 @@
                     <div class="col-sm-6 mb-3"><div class="text-muted small">Người nhận</div><div class="font-weight-bold">{{ $order->ten_nguoi_nhan ?: ($order->account_name ?: 'Khách hàng') }}</div><div class="text-muted small">{{ $order->sdt_nguoi_nhan ?: '—' }} · {{ $order->email_nguoi_nhan ?: '—' }}</div></div>
                     <div class="col-sm-6 mb-3"><div class="text-muted small">Ngày đặt hàng</div><div class="font-weight-bold">{{ $order->ngay_dat ? \Illuminate\Support\Carbon::parse($order->ngay_dat)->format('d/m/Y H:i') : '—' }}</div></div>
                     <div class="col-sm-6 mb-3"><div class="text-muted small">Thanh toán</div><div class="font-weight-bold">{{ $order->payment_status_label }}</div></div>
-                    <div class="col-sm-6 mb-3"><div class="text-muted small">Tổng thanh toán</div><div class="font-weight-bold text-primary">{{ number_format((float) $order->tong_tien, 0, ',', '.') }} ₫</div></div>
+                    <div class="col-sm-6 mb-3"><div class="text-muted small">Tổng thanh toán</div><div class="font-weight-bold text-primary">{{ number_format((float) $order->tong_tien, 0, ',', '.') }} đ</div></div>
                 </div>
             </div>
             <div class="card-footer bg-white"><a href="{{ route('admin.orders.show', $order->id) }}" class="btn btn-default"><i class="fas fa-arrow-left mr-1"></i>Quay lại chi tiết</a></div>
@@ -36,7 +36,7 @@
                 <div class="card-body pb-0"><div class="alert alert-danger" role="alert"><ul class="mb-0 pl-3">@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div></div>
             @endif
             @if ($allowedStatuses)
-                <form method="POST" action="{{ route('admin.orders.update', $order->id) }}">
+                <form method="POST" action="{{ route('admin.orders.update', $order->id) }}" onsubmit="const sel = document.getElementById('trang_thai'); if (sel && sel.value === '{{ \App\Models\Order::STATUS_CANCELLED }}') { return confirm('Xác nhận hủy đơn hàng này? Tồn kho sẽ được hoàn lại.'); } if (sel && sel.value === '{{ \App\Models\Order::STATUS_COMPLETED }}') { return confirm('Xác nhận đơn hàng đã giao thành công?'); } return true;">
                     @csrf
                     @method('PUT')
                     <div class="card-body">
@@ -44,11 +44,13 @@
                             <label for="trang_thai">Trạng thái tiếp theo</label>
                             <select name="trang_thai" id="trang_thai" class="form-control @error('trang_thai') is-invalid @enderror" required>
                                 @foreach ($allowedStatuses as $status)
-                                    <option value="{{ $status }}" @selected((string) old('trang_thai') === (string) $status)>{{ $statuses[$status] }}</option>
+                                    <option value="{{ $status }}" @selected((string) old('trang_thai') === (string) $status)>
+                                        {{ $status === \App\Models\Order::STATUS_COMPLETED ? 'Giao thành công (Hoàn thành)' : $statuses[$status] }}
+                                    </option>
                                 @endforeach
                             </select>
                             @error('trang_thai')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                            <small class="form-text text-muted">Chuyển sang Hoàn thành sẽ ghi nhận đã thanh toán; Hủy đơn sẽ hoàn lại tồn kho.</small>
+                            <small class="form-text text-muted">Chuyển sang <strong>Giao thành công (Hoàn thành)</strong> sẽ ghi nhận đã thanh toán &amp; cộng điểm thưởng; <strong>Đã hủy</strong> sẽ hoàn lại tồn kho (và hoàn tiền vào ví nếu đã thanh toán).</small>
                         </div>
                         <div class="form-group mb-0">
                             <label for="ghi_chu">Ghi chú xử lý</label>

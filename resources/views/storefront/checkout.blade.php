@@ -638,18 +638,29 @@
                                     'vnpay',
                                     'qr',
                                 ]);
+                                $isWalletMethod = \Illuminate\Support\Str::upper(trim((string) ($method->ma_phuong_thuc ?? ''))) === 'WALLET'
+                                    || \Illuminate\Support\Str::contains($methodNameLower, ['ví aovu', 'vi aovu', 'ví điện tử']);
                             @endphp
                             <label class="checkout-payment-option">
                                 <input type="radio" class="checkout-payment-method" name="phuong_thuc_thanh_toan_id"
                                     value="{{ $method->id }}"
                                     data-bank-transfer="{{ $isBankTransferMethod ? '1' : '0' }}"
+                                    data-wallet="{{ $isWalletMethod ? '1' : '0' }}"
                                     {{ (string) $selectedPaymentMethod === (string) $method->id ? 'checked' : '' }}
                                     required>
 
                                 <span>
                                     <strong>{{ $method->ten_phuong_thuc }}</strong>
                                     <small>
-                                        {{ ($method->mo_ta ?? null) ?: ($isBankTransferMethod ? 'Quét mã VietQR / chuyển khoản nhanh 24/7 để thanh toán.' : 'Thanh toán tiền mặt khi nhận hàng.') }}
+                                        @if ($isWalletMethod)
+                                            @if (auth()->check() && !empty($wallet))
+                                                Số dư hiện tại: {{ $formatMoney((int) $wallet->balance) }} — trừ trực tiếp khi đặt hàng.
+                                            @else
+                                                Đăng nhập để thanh toán nhanh bằng số dư Ví AOVU.
+                                            @endif
+                                        @else
+                                            {{ ($method->mo_ta ?? null) ?: ($isBankTransferMethod ? 'Quét mã VietQR / chuyển khoản nhanh 24/7 để thanh toán.' : 'Thanh toán tiền mặt khi nhận hàng.') }}
+                                        @endif
                                     </small>
                                 </span>
                             </label>
@@ -690,6 +701,32 @@
                                     </p>
                                 </div>
                             </div>
+                        </div>
+
+                        <div id="checkout-wallet-hint" class="checkout-bank-hint" style="display:none;background:#f5f8ff;border-color:#c7d2fe;">
+                            <div class="checkout-bank-hint-title" style="color:#1e3a8a;">Thanh toán bằng Ví AOVU</div>
+                            @auth
+                                <div class="checkout-bank-hint-row">
+                                    <span>Số dư khả dụng</span>
+                                    <strong>{{ $formatMoney((int) ($wallet?->balance ?? 0)) }}</strong>
+                                </div>
+                                @if (!empty($wallet) && $wallet->hasPin())
+                                    <div style="margin-top:10px;">
+                                        <label class="checkout-label" for="wallet_pin">Mã PIN Ví AOVU (6 chữ số) *</label>
+                                        <input type="password" class="checkout-input" id="wallet_pin" name="wallet_pin" inputmode="numeric" maxlength="6" placeholder="Nhập 6 chữ số mã PIN ví">
+                                        @error('wallet_pin')
+                                            <div class="checkout-error">{{ $message }}</div>
+                                        @enderror
+                                    </div>
+                                @endif
+                                <p class="checkout-bank-hint-note">
+                                    Cần nạp thêm tiền? <a href="{{ route('wallet.index') }}" style="color:#1150ef;text-decoration:underline;font-weight:600;">Mở Ví AOVU để nạp ngay</a>.
+                                </p>
+                            @else
+                                <p class="checkout-bank-hint-note">
+                                    Vui lòng <a href="{{ route('login') }}" style="color:#1150ef;text-decoration:underline;font-weight:600;">đăng nhập</a> để sử dụng Ví AOVU.
+                                </p>
+                            @endauth
                         </div>
 
                         @error('phuong_thuc_thanh_toan_id')
@@ -927,12 +964,17 @@
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             const bankHint = document.getElementById('checkout-bank-transfer-hint');
+            const walletHint = document.getElementById('checkout-wallet-hint');
             const paymentRadios = document.querySelectorAll('.checkout-payment-method');
 
             function updateBankTransferHint() {
-                if (!bankHint) return;
                 const selected = document.querySelector('.checkout-payment-method:checked');
-                bankHint.style.display = selected && selected.dataset.bankTransfer === '1' ? 'block' : 'none';
+                if (bankHint) {
+                    bankHint.style.display = selected && selected.dataset.bankTransfer === '1' ? 'block' : 'none';
+                }
+                if (walletHint) {
+                    walletHint.style.display = selected && selected.dataset.wallet === '1' ? 'block' : 'none';
+                }
             }
 
             paymentRadios.forEach(function(radio) {

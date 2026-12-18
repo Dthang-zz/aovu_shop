@@ -139,10 +139,16 @@ class VoucherRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
-        $this->merge([
+        $payload = [
             'ma_voucher' => strtoupper(
                 trim((string) $this->input('ma_voucher'))
             ),
-        ]);
+        ];
+
+        if ((int) $this->input('loai_giam') === Voucher::TYPE_FIXED) {
+            $payload['giam_toi_da'] = null;
+        }
+
+        $this->merge($payload);
     }
 }

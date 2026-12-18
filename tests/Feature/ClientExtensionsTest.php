@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Mail\OrderPlacedMail;
 use App\Models\Banner;
 use App\Models\ChucVu;
 use App\Models\LoyaltyReward;
@@ -10,12 +11,14 @@ use App\Models\NewsCategory;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\ReturnRequest;
 use App\Models\TaiKhoan;
 use App\Models\Voucher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -508,6 +511,536 @@ class ClientExtensionsTest extends TestCase
             'subject' => 'Tư vấn sản phẩm & chọn size',
             'status' => 'pending',
         ]);
+    }
+
+    public function test_search_history_is_recorded_displayed_suggests_products_and_can_be_cleared(): void
+    {
+        $customer = $this->createCustomer('search@example.test');
+
+        Product::create([
+            'ma_san_pham' => 'SRCH-01',
+            'ten_san_pham' => 'Áo Khoác Gió Trẻ Em Năng Động',
+            'gia_san_pham' => 320000,
+            'trang_thai' => true,
+        ]);
+
+        // Performing a search records the keyword in search_histories
+        $this->actingAs($customer)
+            ->get(route('shop.products.index', ['q' => 'Áo Khoác Gió']))
+            ->assertOk()
+            ->assertSee('Áo Khoác Gió Trẻ Em Năng Động')
+            ->assertSee('Tìm kiếm gần đây');
+
+        $this->assertDatabaseHas('search_histories', [
+            'tai_khoan_id' => $customer->id,
+            'keyword' => 'Áo Khoác Gió',
+            'results_count' => 1,
+        ]);
+
+        // Visiting /shop without query shows the recent keyword chip and recommendations
+        $this->actingAs($customer)
+            ->get(route('shop.products.index'))
+            ->assertOk()
+            ->assertSee('Tìm kiếm gần đây')
+            ->assertSee('Áo Khoác Gió')
+            ->assertSee('GỢI Ý THEO TÌM KIẾM GẦN ĐÂY');
+
+        // Clearing search history deletes user's recorded keywords
+        $this->actingAs($customer)
+            ->delete(route('shop.search-history.clear'))
+            ->assertRedirect();
+
+        $this->assertDatabaseMissing('search_histories', [
+            'tai_khoan_id' => $customer->id,
+            'keyword' => 'Áo Khoác Gió',
+        ]);
+    }
+
+    public function test_product_detail_records_view_shows_gallery_related_combo_and_homepage_personalization(): void
+    {
+        $customer = $this->createCustomer('view@example.test');
+
+        $categoryId = DB::table('danh_mucs')->insertGetId([
+            'ten_danh_muc' => 'Áo Khoác Trẻ Em',
+            'mo_ta' => 'Áo khoác thời trang',
+        ]);
+
+        $mainProduct = Product::create([
+            'ma_san_pham' => 'GAL-01',
+            'ten_san_pham' => 'Áo Khoác Bomber Chính',
+            'gia_san_pham' => 450000,
+            'gia_khuyen_mai' => 380000,
+            'hinh_anh' => 'products/bomber-main.jpg',
+            'danh_muc_id' => $categoryId,
+            'trang_thai' => true,
+        ]);
+
+        $relatedProduct = Product::create([
+            'ma_san_pham' => 'GAL-02',
+            'ten_san_pham' => 'Áo Khoác Dù Liên Quan',
+            'gia_san_pham' => 390000,
+            'hinh_anh' => 'products/du-related.jpg',
+            'danh_muc_id' => $categoryId,
+            'trang_thai' => true,
+        ]);
+
+        $comboProduct = Product::create([
+            'ma_san_pham' => 'GAL-03',
+            'ten_san_pham' => 'Quần Jogger Phối Combo',
+            'gia_san_pham' => 260000,
+            'hinh_anh' => 'products/jogger-combo.jpg',
+            'trang_thai' => true,
+        ]);
+
+        // Add extra product image so multi-image gallery renders
+        $mainProduct->images()->create([
+            'link_hinh_anh' => 'products/bomber-red.jpg',
+        ]);
+
+        // Create a past order containing both mainProduct and comboProduct so combo engine recommends comboProduct
+        $pastOrderId = DB::table('don_hangs')->insertGetId([
+            'ma_don_hang' => 'AO-COMBO-01',
+            'tai_khoan_id' => $customer->id,
+            'ten_nguoi_nhan' => $customer->ho_ten,
+            'email_nguoi_nhan' => $customer->email,
+            'sdt_nguoi_nhan' => '0912345678',
+            'dia_chi_nguoi_nhan' => '123 Đường Mẫu',
+            'ngay_dat' => now()->subDays(2),
+            'tong_tien' => 710000,
+            'trang_thai' => Order::STATUS_COMPLETED,
+            'trang_thai_thanh_toan' => Order::PAYMENT_PAID,
+        ]);
+
+        DB::table('chi_tiet_don_hangs')->insert([
+            [
+                'don_hang_id' => $pastOrderId,
+                'san_pham_id' => $mainProduct->id,
+                'so_luong' => 1,
+                'don_gia' => 450000,
+                'thanh_tien' => 450000,
+            ],
+            [
+                'don_hang_id' => $pastOrderId,
+                'san_pham_id' => $comboProduct->id,
+                'so_luong' => 1,
+                'don_gia' => 260000,
+                'thanh_tien' => 260000,
+            ],
+        ]);
+
+        $this->actingAs($customer)
+            ->get(route('shop.products.show', $mainProduct))
+            ->assertOk()
+            ->assertSee('product-thumb-strip')
+            ->assertSee('Combo thường mua kèm')
+            ->assertSee('Quần Jogger Phối Combo')
+            ->assertSee('Sản phẩm liên quan')
+            ->assertSee('Áo Khoác Dù Liên Quan');
+
+        $this->assertDatabaseHas('product_views', [
+            'tai_khoan_id' => $customer->id,
+            'san_pham_id' => $mainProduct->id,
+        ]);
+
+        // Homepage renders featured/promo and personalized recommendations
+        $this->actingAs($customer)
+            ->get(route('home'))
+            ->assertOk()
+            ->assertSee('Sản phẩm nổi bật')
+            ->assertSee('Gợi ý dành riêng cho bạn');
+    }
+
+    public function test_customer_wallet_topup_pin_checkout_payment_and_cancel_auto_refund(): void
+    {
+        $customer = $this->createCustomer('wallet@example.test');
+
+        $product = Product::create([
+            'ma_san_pham' => 'WAL-01',
+            'ten_san_pham' => 'Áo Khoác Ví Test',
+            'gia_san_pham' => 500000,
+            'so_luong_ton' => 10,
+            'trang_thai' => true,
+        ]);
+
+        // Visit wallet page & top up 600.000đ
+        $this->actingAs($customer)
+            ->get(route('wallet.index'))
+            ->assertOk()
+            ->assertSee('Ví tiền AOVU');
+
+        $this->actingAs($customer)
+            ->post(route('wallet.topup'), [
+                'amount' => 600000,
+                'channel' => 'bank_qr',
+            ])
+            ->assertRedirect(route('wallet.index'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('wallets', [
+            'tai_khoan_id' => $customer->id,
+            'balance' => 600000,
+        ]);
+
+        // Set 6-digit PIN
+        $this->actingAs($customer)
+            ->post(route('wallet.pin'), [
+                'pin' => '123456',
+                'pin_confirmation' => '123456',
+            ])
+            ->assertRedirect(route('wallet.index'));
+
+        // Add product to cart (500.000đ -> free shipping >= 499.000đ)
+        $this->actingAs($customer)
+            ->post(route('shop.cart.items.store'), [
+                'product_id' => $product->id,
+                'quantity' => 1,
+            ])
+            ->assertRedirect(route('shop.cart'));
+
+        $walletMethodId = DB::table('phuong_thuc_thanh_toans')
+            ->where('ten_phuong_thuc', 'like', '%Ví AOVU%')
+            ->value('id');
+        $this->assertNotNull($walletMethodId);
+
+        // Wrong PIN is rejected
+        $this->actingAs($customer)
+            ->post(route('shop.checkout.store'), [
+                'ten_nguoi_nhan' => 'Khách Ví Test',
+                'email_nguoi_nhan' => 'wallet@example.test',
+                'sdt_nguoi_nhan' => '0901234567',
+                'dia_chi_nguoi_nhan' => '12 Nguyễn Huệ, Quận 1',
+                'phuong_thuc_thanh_toan_id' => $walletMethodId,
+                'wallet_pin' => '999999',
+            ])
+            ->assertSessionHasErrors('wallet_pin');
+
+        // Correct PIN succeeds, debits 500.000đ, marks order as PAID
+        $this->actingAs($customer)
+            ->post(route('shop.checkout.store'), [
+                'ten_nguoi_nhan' => 'Khách Ví Test',
+                'email_nguoi_nhan' => 'wallet@example.test',
+                'sdt_nguoi_nhan' => '0901234567',
+                'dia_chi_nguoi_nhan' => '12 Nguyễn Huệ, Quận 1',
+                'phuong_thuc_thanh_toan_id' => $walletMethodId,
+                'wallet_pin' => '123456',
+            ])
+            ->assertRedirect(route('shop.checkout.success'));
+
+        $this->assertDatabaseHas('wallets', [
+            'tai_khoan_id' => $customer->id,
+            'balance' => 100000,
+        ]);
+
+        $order = DB::table('don_hangs')->where('email_nguoi_nhan', 'wallet@example.test')->first();
+        $this->assertNotNull($order);
+        $this->assertSame(Order::PAYMENT_PAID, (int) $order->trang_thai_thanh_toan);
+
+        // Cancelling the paid order automatically refunds 500.000đ back to the wallet (total 600.000đ)
+        $this->actingAs($customer)
+            ->post(route('account.orders.cancel', $order->id), [
+                'ly_do_huy' => 'Đổi ý mua mẫu khác',
+            ])
+            ->assertRedirect(route('account.orders.show', $order->id));
+
+        $this->assertDatabaseHas('wallets', [
+            'tai_khoan_id' => $customer->id,
+            'balance' => 600000,
+        ]);
+        $this->assertDatabaseHas('wallet_transactions', [
+            'tai_khoan_id' => $customer->id,
+            'don_hang_id' => $order->id,
+            'type' => 'refund',
+            'amount' => 500000,
+        ]);
+    }
+
+    public function test_customer_can_request_partial_item_return_and_receive_wallet_refund(): void
+    {
+        $customer = $this->createCustomer('return@example.test');
+        $adminRole = ChucVu::firstOrCreate(['ten_chuc_vu' => 'Admin']);
+        $admin = TaiKhoan::create([
+            'ho_ten' => 'Admin Test',
+            'email' => 'admin-return@example.test',
+            'mat_khau' => Hash::make('password123'),
+            'chuc_vu_id' => $adminRole->id,
+            'trang_thai' => true,
+            'ngay_tao' => now(),
+        ]);
+
+        $productA = Product::create([
+            'ma_san_pham' => 'RET-A',
+            'ten_san_pham' => 'Áo Thun Cotton Trắng',
+            'gia_san_pham' => 250000,
+            'trang_thai' => true,
+        ]);
+        $productB = Product::create([
+            'ma_san_pham' => 'RET-B',
+            'ten_san_pham' => 'Quần Jean Bé Trai',
+            'gia_san_pham' => 350000,
+            'trang_thai' => true,
+        ]);
+
+        $orderId = DB::table('don_hangs')->insertGetId([
+            'ma_don_hang' => 'AO-RET-01',
+            'tai_khoan_id' => $customer->id,
+            'ten_nguoi_nhan' => $customer->ho_ten,
+            'email_nguoi_nhan' => $customer->email,
+            'sdt_nguoi_nhan' => '0912345678',
+            'dia_chi_nguoi_nhan' => '123 Đường Mẫu',
+            'ngay_dat' => now()->subDays(2),
+            'tong_tien' => 600000,
+            'trang_thai' => Order::STATUS_COMPLETED,
+            'trang_thai_thanh_toan' => Order::PAYMENT_PAID,
+        ]);
+
+        $itemAId = DB::table('chi_tiet_don_hangs')->insertGetId([
+            'don_hang_id' => $orderId,
+            'san_pham_id' => $productA->id,
+            'ten_san_pham' => $productA->ten_san_pham,
+            'so_luong' => 1,
+            'don_gia' => 250000,
+            'thanh_tien' => 250000,
+        ]);
+        DB::table('chi_tiet_don_hangs')->insertGetId([
+            'don_hang_id' => $orderId,
+            'san_pham_id' => $productB->id,
+            'ten_san_pham' => $productB->ten_san_pham,
+            'so_luong' => 1,
+            'don_gia' => 350000,
+            'thanh_tien' => 350000,
+        ]);
+
+        // Customer requests partial return for item A only
+        $this->actingAs($customer)
+            ->post(route('account.orders.returns.store', $orderId), [
+                'chi_tiet_don_hang_id' => $itemAId,
+                'loai_yeu_cau' => ReturnRequest::TYPE_RETURN,
+                'so_luong' => 1,
+                'ly_do_chinh' => 'Sản phẩm không vừa size / muốn đổi size',
+                'ly_do_chi_tiet' => 'Áo hơi chật vai',
+            ])
+            ->assertRedirect(route('account.orders.show', $orderId))
+            ->assertSessionHas('success');
+
+        $returnRequest = ReturnRequest::query()
+            ->where('don_hang_id', $orderId)
+            ->where('chi_tiet_don_hang_id', $itemAId)
+            ->first();
+        $this->assertNotNull($returnRequest);
+
+        // Order detail page displays the submitted return ticket
+        $this->actingAs($customer)
+            ->get(route('account.orders.show', $orderId))
+            ->assertOk()
+            ->assertSee('Phiếu #'.$returnRequest->id)
+            ->assertSee('Áo hơi chật vai');
+
+        // Simulate CSKH inspecting returned item, then Admin Finance confirms refund -> credits customer wallet!
+        $returnRequest->update(['trang_thai' => ReturnRequest::STATUS_INSPECTED]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.finance.refunds.confirm-manual-payment', $returnRequest->id), [
+                'refund_amount' => 250000,
+                'refund_reference' => 'RF-TEST-250K',
+                'confirmed' => '1',
+            ])
+            ->assertRedirect(route('admin.finance.refunds.index'));
+
+        $this->assertDatabaseHas('wallets', [
+            'tai_khoan_id' => $customer->id,
+            'balance' => 250000,
+        ]);
+        $this->assertDatabaseHas('wallet_transactions', [
+            'tai_khoan_id' => $customer->id,
+            'don_hang_id' => $orderId,
+            'type' => 'refund',
+            'amount' => 250000,
+        ]);
+    }
+
+    public function test_notifications_are_created_polled_marked_read_and_order_email_is_sent(): void
+    {
+        Mail::fake();
+
+        $customer = $this->createCustomer('notif@example.test');
+        $product = Product::create([
+            'ma_san_pham' => 'NTF-01',
+            'ten_san_pham' => 'Áo Polo Thông Báo',
+            'gia_san_pham' => 300000,
+            'so_luong_ton' => 5,
+            'trang_thai' => true,
+        ]);
+
+        $codId = DB::table('phuong_thuc_thanh_toans')->where('trang_thai', true)->value('id')
+            ?? DB::table('phuong_thuc_thanh_toans')->insertGetId([
+                'ten_phuong_thuc' => 'COD',
+                'trang_thai' => true,
+            ]);
+
+        $this->actingAs($customer)
+            ->post(route('shop.cart.items.store'), [
+                'product_id' => $product->id,
+                'quantity' => 1,
+            ]);
+
+        $this->actingAs($customer)
+            ->post(route('shop.checkout.store'), [
+                'ten_nguoi_nhan' => 'Nguyễn Văn Minh',
+                'email_nguoi_nhan' => 'notif@example.test',
+                'sdt_nguoi_nhan' => '0901234567',
+                'dia_chi_nguoi_nhan' => '45 Hai Bà Trưng, Hà Nội',
+                'phuong_thuc_thanh_toan_id' => $codId,
+            ])
+            ->assertRedirect(route('shop.checkout.success'));
+
+        Mail::assertSent(OrderPlacedMail::class, function ($mail): bool {
+            return $mail->hasTo('notif@example.test');
+        });
+
+        // Poll notifications returns unread_count = 1 and recent_purchase social proof
+        $this->actingAs($customer)
+            ->getJson(route('notifications.poll'))
+            ->assertOk()
+            ->assertJsonPath('unread_count', 1)
+            ->assertJsonStructure(['unread_count', 'notifications', 'recent_purchase']);
+
+        // Mark all read sets unread_count = 0
+        $this->actingAs($customer)
+            ->postJson(route('notifications.read-all'))
+            ->assertOk()
+            ->assertJson(['success' => true]);
+
+        $this->actingAs($customer)
+            ->getJson(route('notifications.poll'))
+            ->assertOk()
+            ->assertJsonPath('unread_count', 0);
+    }
+
+    public function test_admin_can_access_invoice_wallets_loyalty_search_analytics_contacts_and_settings(): void
+    {
+        $adminRole = ChucVu::firstOrCreate(['ten_chuc_vu' => 'Admin']);
+        $admin = TaiKhoan::create([
+            'ho_ten' => 'Admin Full Test',
+            'email' => 'admin-step5@example.test',
+            'mat_khau' => Hash::make('password123'),
+            'chuc_vu_id' => $adminRole->id,
+            'trang_thai' => true,
+            'ngay_tao' => now(),
+        ]);
+
+        $orderId = DB::table('don_hangs')->insertGetId([
+            'ma_don_hang' => 'AO-INV-01',
+            'ten_nguoi_nhan' => 'Khách In Hóa Đơn',
+            'sdt_nguoi_nhan' => '0901234567',
+            'dia_chi_nguoi_nhan' => 'Hà Nội',
+            'ngay_dat' => now(),
+            'tong_tien' => 450000,
+            'trang_thai' => Order::STATUS_PENDING,
+            'trang_thai_thanh_toan' => Order::PAYMENT_UNPAID,
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('admin.orders.print', $orderId))
+            ->assertOk()
+            ->assertSee('HÓA ĐƠN BÁN HÀNG')
+            ->assertSee('AO-INV-01');
+
+        $this->actingAs($admin)->get(route('admin.wallets.index'))->assertOk()->assertSee('Quản lý Ví AOVU');
+        $this->actingAs($admin)->get(route('admin.loyalty.index'))->assertOk()->assertSee('Tích điểm');
+        $this->actingAs($admin)->get(route('admin.search-analytics.index'))->assertOk()->assertSee('Phân tích từ khóa tìm kiếm');
+        $this->actingAs($admin)->get(route('admin.contacts.index'))->assertOk()->assertSee('Liên hệ');
+        $this->actingAs($admin)->get(route('admin.settings.index'))->assertOk()->assertSee('Cấu hình chung AOVU Shop');
+
+        $this->actingAs($admin)
+            ->put(route('admin.settings.update'), [
+                'store_name' => 'AOVU Shop Pro',
+                'store_hotline' => '1900 9999',
+                'store_email' => 'care@aovushop.vn',
+                'store_address' => '99 Cầu Giấy, Hà Nội',
+                'shipping_fee' => 25000,
+                'free_shipping_threshold' => 500000,
+                'loyalty_vnd_per_point' => 10000,
+            ])
+            ->assertRedirect(route('admin.settings.index'));
+
+        $this->assertDatabaseHas('settings', [
+            'key' => 'store_name',
+            'value' => 'AOVU Shop Pro',
+        ]);
+
+        // Admin updates a pending order step-by-step: Processing -> Shipping -> Completed
+        $this->actingAs($admin)
+            ->get(route('admin.orders.edit', $orderId))
+            ->assertOk()
+            ->assertSee('Đang xử lý')
+            ->assertSee('Đã hủy');
+
+        $this->actingAs($admin)
+            ->put(route('admin.orders.update', $orderId), [
+                'trang_thai' => Order::STATUS_PROCESSING,
+                'ghi_chu' => 'Đã xác nhận đơn hàng',
+            ])
+            ->assertRedirect(route('admin.orders.show', $orderId));
+
+        $this->actingAs($admin)
+            ->put(route('admin.orders.update', $orderId), [
+                'trang_thai' => Order::STATUS_SHIPPING,
+                'ghi_chu' => 'Đã bàn giao cho đơn vị vận chuyển',
+            ])
+            ->assertRedirect(route('admin.orders.show', $orderId));
+
+        $this->assertDatabaseHas('don_hangs', [
+            'id' => $orderId,
+            'trang_thai' => Order::STATUS_SHIPPING,
+        ]);
+
+        $this->actingAs($admin)
+            ->put(route('admin.orders.update', $orderId), [
+                'trang_thai' => Order::STATUS_COMPLETED,
+                'ghi_chu' => 'Giao hàng thành công',
+            ])
+            ->assertRedirect(route('admin.orders.show', $orderId));
+
+        $this->assertDatabaseHas('don_hangs', [
+            'id' => $orderId,
+            'trang_thai' => Order::STATUS_COMPLETED,
+            'trang_thai_thanh_toan' => Order::PAYMENT_PAID,
+        ]);
+    }
+
+    public function test_canifa_ux_search_suggest_quick_view_and_mini_cart_endpoints(): void
+    {
+        $product = Product::create([
+            'ma_san_pham' => 'CNF-01',
+            'ten_san_pham' => 'Áo Len Canifa Style Trẻ Em',
+            'gia_san_pham' => 350000,
+            'so_luong_ton' => 12,
+            'trang_thai' => true,
+        ]);
+
+        // Live search suggest returns matching product JSON
+        $this->getJson(route('shop.search.suggest', ['q' => 'Canifa']))
+            ->assertOk()
+            ->assertJsonPath('products.0.id', $product->id)
+            ->assertJsonPath('products.0.name', 'Áo Len Canifa Style Trẻ Em');
+
+        // Quick-view endpoint returns product info & variants structure
+        $this->getJson(route('shop.products.quick-view', $product))
+            ->assertOk()
+            ->assertJsonPath('id', $product->id)
+            ->assertJsonPath('sale_price', 350000);
+
+        // AJAX add to cart + mini-cart drawer endpoint returns updated count & free shipping progress
+        $this->postJson(route('shop.cart.items.store'), [
+            'product_id' => $product->id,
+            'quantity' => 1,
+        ])->assertOk()->assertJsonPath('success', true);
+
+        $this->getJson(route('shop.cart.mini'))
+            ->assertOk()
+            ->assertJsonPath('count', 1)
+            ->assertJsonPath('subtotal', 350000)
+            ->assertJsonPath('remaining_for_freeship', 149000);
     }
 
     private function createCustomer(string $email, string $name = 'Khách Hàng Test'): TaiKhoan

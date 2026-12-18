@@ -20,7 +20,12 @@
         <div class="card">
             <div class="card-header d-flex justify-content-between align-items-center">
                 <h3 class="card-title"><i class="fas fa-file-invoice text-primary mr-2"></i>{{ $order->ma_don_hang }}</h3>
-                <span class="badge badge-{{ $order->status_badge }} px-2 py-1">{{ $order->status_label }}</span>
+                <div class="d-flex align-items-center" style="gap:8px;">
+                    <a href="{{ route('admin.orders.print', $order->id) }}" target="_blank" class="btn btn-sm btn-outline-secondary">
+                        <i class="fas fa-print mr-1"></i>In hóa đơn
+                    </a>
+                    <span class="badge badge-{{ $order->status_badge }} px-2 py-1">{{ $order->status_label }}</span>
+                </div>
             </div>
             <div class="card-body">
                 <div class="row mb-3">

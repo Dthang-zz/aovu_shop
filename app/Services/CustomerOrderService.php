@@ -42,6 +42,10 @@ class CustomerOrderService
                 'label' => 'Đã hủy',
                 'statuses' => [Order::STATUS_CANCELLED],
             ],
+            'returns' => [
+                'label' => 'Đổi / Trả',
+                'statuses' => [Order::STATUS_PARTIAL_RETURN, Order::STATUS_RETURNED],
+            ],
         ];
     }
 
@@ -82,6 +86,18 @@ class CustomerOrderService
             '4', 'cancelled' => [
                 'active_tab' => 'cancelled',
                 'statuses' => [Order::STATUS_CANCELLED],
+            ],
+            '5', 'partial_return' => [
+                'active_tab' => 'returns',
+                'statuses' => [Order::STATUS_PARTIAL_RETURN],
+            ],
+            '6', 'returned' => [
+                'active_tab' => 'returns',
+                'statuses' => [Order::STATUS_RETURNED],
+            ],
+            'returns' => [
+                'active_tab' => 'returns',
+                'statuses' => [Order::STATUS_PARTIAL_RETURN, Order::STATUS_RETURNED],
             ],
             default => ['active_tab' => 'all', 'statuses' => null],
         };
@@ -396,6 +412,18 @@ class CustomerOrderService
                     'trang_thai' => Order::STATUS_CANCELLED,
                 ]);
 
+            if ((int) ($lockedOrder->trang_thai_thanh_toan ?? Order::PAYMENT_UNPAID) === Order::PAYMENT_PAID
+                && ! empty($lockedOrder->tai_khoan_id)
+                && (int) ($lockedOrder->tong_tien ?? 0) > 0) {
+                app(WalletService::class)->refundOrderIfEligible(
+                    accountId: (int) $lockedOrder->tai_khoan_id,
+                    orderId: (int) $lockedOrder->id,
+                    amount: (int) $lockedOrder->tong_tien,
+                    orderCode: (string) ($lockedOrder->ma_don_hang ?? '#'.$lockedOrder->id),
+                    reason: 'Khách hàng hủy đơn'
+                );
+            }
+
             $cleanReason = trim((string) $reason);
             $historyNote = $cleanReason !== ''
                 ? 'Khách hàng hủy đơn: '.$cleanReason
@@ -666,6 +694,7 @@ class CustomerOrderService
             'shipping' => (int) $rawCounts->get(Order::STATUS_SHIPPING, 0),
             'completed' => (int) $rawCounts->get(Order::STATUS_COMPLETED, 0),
             'cancelled' => (int) $rawCounts->get(Order::STATUS_CANCELLED, 0),
+            'returns' => (int) ($rawCounts->get(Order::STATUS_PARTIAL_RETURN, 0) + $rawCounts->get(Order::STATUS_RETURNED, 0)),
         ];
     }
 

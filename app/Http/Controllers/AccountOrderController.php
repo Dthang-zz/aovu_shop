@@ -2,12 +2,19 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Order;
+use App\Models\ReturnRequest;
+use App\Models\ReturnRequestHistory;
+use App\Models\ReturnRequestWorkflow;
 use App\Services\CustomerOrderService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class AccountOrderController extends Controller
@@ -34,7 +41,140 @@ class AccountOrderController extends Controller
     {
         $detail = $orderService->getOrderDetailForAccount($order, (int) Auth::id());
 
-        return view('storefront.orders.show', $detail);
+        $returnRequests = Schema::hasTable('yeu_cau_doi_tras')
+            ? ReturnRequest::query()
+                ->where('don_hang_id', $order)
+                ->where('tai_khoan_id', (int) Auth::id())
+                ->orderByDesc('id')
+                ->get()
+            : collect();
+
+        $requestedQtyByItem = $returnRequests
+            ->where('trang_thai', '!=', ReturnRequest::STATUS_REJECTED)
+            ->groupBy('chi_tiet_don_hang_id')
+            ->map(fn ($rows): int => (int) $rows->sum('so_luong'))
+            ->all();
+
+        $canRequestReturn = in_array((int) $detail['order']->trang_thai, [Order::STATUS_COMPLETED, Order::STATUS_PARTIAL_RETURN], true)
+            && Schema::hasTable('yeu_cau_doi_tras');
+
+        $returnableItems = $canRequestReturn
+            ? collect($detail['items'])
+                ->map(function (object $item) use ($requestedQtyByItem): object {
+                    $alreadyRequested = (int) ($requestedQtyByItem[(int) $item->id] ?? 0);
+                    $remaining = max(0, (int) $item->so_luong - $alreadyRequested);
+                    $clone = clone $item;
+                    $clone->remaining_returnable_qty = $remaining;
+
+                    return $clone;
+                })
+                ->filter(fn (object $item): bool => $item->remaining_returnable_qty > 0)
+                ->values()
+            : collect();
+
+        return view('storefront.orders.show', array_merge($detail, [
+            'returnRequests' => $returnRequests,
+            'canRequestReturn' => $canRequestReturn,
+            'returnableItems' => $returnableItems,
+        ]));
+    }
+
+    public function storeReturnRequest(
+        Request $request,
+        int $order,
+        CustomerOrderService $orderService
+    ): RedirectResponse {
+        $accountId = (int) Auth::id();
+        $detail = $orderService->getOrderDetailForAccount($order, $accountId);
+        $orderRecord = $detail['order'];
+
+        if (! in_array((int) $orderRecord->trang_thai, [Order::STATUS_COMPLETED, Order::STATUS_PARTIAL_RETURN], true)) {
+            return redirect()
+                ->route('account.orders.show', $order)
+                ->with('error', 'Chỉ có thể gửi yêu cầu đổi/trả cho đơn hàng đã hoàn thành.');
+        }
+
+        $validated = $request->validate([
+            'chi_tiet_don_hang_id' => ['required', 'integer', 'min:1'],
+            'loai_yeu_cau' => ['required', 'integer', Rule::in([ReturnRequest::TYPE_EXCHANGE, ReturnRequest::TYPE_RETURN])],
+            'so_luong' => ['required', 'integer', 'min:1', 'max:100'],
+            'ly_do_chinh' => ['required', 'string', 'max:120'],
+            'ly_do_chi_tiet' => ['nullable', 'string', 'max:1000'],
+            'hinh_anh' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
+        ], [
+            'chi_tiet_don_hang_id.required' => 'Vui lòng chọn sản phẩm cần đổi/trả.',
+            'loai_yeu_cau.required' => 'Vui lòng chọn hình thức đổi hàng hoặc trả hàng hoàn tiền.',
+            'so_luong.required' => 'Vui lòng nhập số lượng cần đổi/trả.',
+            'ly_do_chinh.required' => 'Vui lòng chọn lý do đổi/trả.',
+        ]);
+
+        $item = collect($detail['items'])->firstWhere('id', (int) $validated['chi_tiet_don_hang_id']);
+        if (! $item) {
+            return redirect()
+                ->route('account.orders.show', $order)
+                ->with('error', 'Sản phẩm đã chọn không thuộc đơn hàng này.');
+        }
+
+        $alreadyRequested = (int) ReturnRequest::query()
+            ->where('don_hang_id', $order)
+            ->where('chi_tiet_don_hang_id', (int) $item->id)
+            ->where('trang_thai', '!=', ReturnRequest::STATUS_REJECTED)
+            ->sum('so_luong');
+
+        $remainingQty = max(0, (int) $item->so_luong - $alreadyRequested);
+        if ((int) $validated['so_luong'] > $remainingQty) {
+            return redirect()
+                ->route('account.orders.show', $order)
+                ->with('error', 'Số lượng yêu cầu vượt quá số lượng còn lại có thể đổi/trả (tối đa '.$remainingQty.').');
+        }
+
+        $imagePath = null;
+        if ($request->hasFile('hinh_anh') && $request->file('hinh_anh')->isValid()) {
+            $stored = $request->file('hinh_anh')->store('returns', 'public');
+            if ($stored !== false) {
+                $imagePath = $stored;
+            }
+        }
+
+        $reason = trim($validated['ly_do_chinh']);
+        if (! empty($validated['ly_do_chi_tiet'])) {
+            $reason .= ' — '.trim((string) $validated['ly_do_chi_tiet']);
+        }
+
+        DB::transaction(function () use ($order, $item, $accountId, $validated, $reason, $imagePath): void {
+            $returnRequest = ReturnRequest::query()->create([
+                'don_hang_id' => $order,
+                'chi_tiet_don_hang_id' => (int) $item->id,
+                'tai_khoan_id' => $accountId,
+                'loai_yeu_cau' => (int) $validated['loai_yeu_cau'],
+                'so_luong' => (int) $validated['so_luong'],
+                'ly_do' => mb_substr($reason, 0, 1000),
+                'hinh_anh' => $imagePath,
+                'ngay_tao' => now(),
+                'trang_thai' => ReturnRequest::STATUS_PENDING,
+            ]);
+
+            if (Schema::hasTable('support_return_workflows')) {
+                ReturnRequestWorkflow::query()->create([
+                    'return_request_id' => $returnRequest->getKey(),
+                ]);
+            }
+
+            if (Schema::hasTable('support_return_histories')) {
+                ReturnRequestHistory::query()->create([
+                    'return_request_id' => $returnRequest->getKey(),
+                    'from_status' => null,
+                    'to_status' => ReturnRequest::STATUS_PENDING,
+                    'actor_name' => (string) (Auth::user()?->ho_ten ?: 'Khách hàng'),
+                    'note' => 'Khách hàng gửi yêu cầu đổi/trả sản phẩm: '.($item->ten_san_pham ?? '#'.$item->id),
+                    'created_at' => now(),
+                ]);
+            }
+        });
+
+        return redirect()
+            ->route('account.orders.show', $order)
+            ->with('success', 'Đã gửi yêu cầu đổi/trả sản phẩm thành công! CSKH AOVU sẽ kiểm tra và phản hồi sớm nhất.');
     }
 
     public function cancel(

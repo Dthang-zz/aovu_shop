@@ -339,10 +339,37 @@ class CheckoutService
                     $quote['voucher_discount'];
             }
 
+            $walletService = app(WalletService::class);
+            $isWalletPayment = $walletService->isWalletPaymentMethod($paymentMethod);
+
+            if ($isWalletPayment && ! Auth::check()) {
+                throw ValidationException::withMessages([
+                    'phuong_thuc_thanh_toan_id' => 'Vui lòng đăng nhập để thanh toán bằng Ví AOVU.',
+                ]);
+            }
+
             // Tạo đơn hàng.
             $orderId = DB::table('don_hangs')->insertGetId(
                 $orderData
             );
+
+            if ($isWalletPayment) {
+                $walletService->debit(
+                    accountId: (int) Auth::id(),
+                    amount: (int) $quote['total'],
+                    description: 'Thanh toán đơn hàng '.$orderCode,
+                    orderId: (int) $orderId,
+                    pin: isset($customer['wallet_pin']) ? (string) $customer['wallet_pin'] : null
+                );
+
+                $paidUpdates = [
+                    'trang_thai_thanh_toan' => Order::PAYMENT_PAID,
+                ];
+                if (Schema::hasColumn('don_hangs', 'ngay_thanh_toan')) {
+                    $paidUpdates['ngay_thanh_toan'] = now();
+                }
+                DB::table('don_hangs')->where('id', $orderId)->update($paidUpdates);
+            }
 
             // Save order lines and decrement the selected variant (or product stock when no variants exist).
             foreach ($quote['lines'] as $line) {
