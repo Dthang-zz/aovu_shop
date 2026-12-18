@@ -47,24 +47,12 @@ class ClientExtensionsTest extends TestCase
             ->assertOk()
             ->assertSee('Cẩm nang chọn size áo sơ mi chuẩn form');
 
-        // Guest missing author_name fails validation
+        // Guests must sign in before submitting a comment.
         $this->post(route('news.comments.store', $article->slug), [
             'content' => 'Bài viết rất hữu ích!',
-        ])->assertSessionHasErrors('author_name');
+        ])->assertRedirect(route('login'));
 
-        // Guest with author_name posts comment successfully
-        $this->post(route('news.comments.store', $article->slug), [
-            'author_name' => 'Minh Anh',
-            'content' => 'Cảm ơn shop đã chia sẻ cẩm nang rất chi tiết!',
-        ])->assertRedirect(route('news.show', $article->slug).'#comments');
-
-        $this->assertDatabaseHas('news_comments', [
-            'news_article_id' => $article->id,
-            'author_name' => 'Minh Anh',
-            'content' => 'Cảm ơn shop đã chia sẻ cẩm nang rất chi tiết!',
-        ]);
-
-        // Logged-in customer posts comment using account name
+        // Logged-in customer posts a comment that waits for moderation.
         $customer = $this->createCustomer('reader@example.test', 'Hoàng Nam');
         $this->actingAs($customer)
             ->post(route('news.comments.store', $article->slug), [
@@ -72,12 +60,17 @@ class ClientExtensionsTest extends TestCase
             ])
             ->assertRedirect(route('news.show', $article->slug).'#comments');
 
+        $this->assertDatabaseHas('news_comments', [
+            'news_article_id' => $article->id,
+            'tai_khoan_id' => $customer->id,
+            'content' => 'Mình chọn size L theo hướng dẫn mặc vừa in!',
+            'status' => 0,
+        ]);
+
         $this->get(route('news.show', $article->slug))
             ->assertOk()
-            ->assertSee('Minh Anh')
-            ->assertSee('Cảm ơn shop đã chia sẻ cẩm nang rất chi tiết!')
-            ->assertSee('Hoàng Nam')
-            ->assertSee('Mình chọn size L theo hướng dẫn mặc vừa in!');
+            ->assertSee('đang chờ quản trị viên duyệt')
+            ->assertDontSee('Mình chọn size L theo hướng dẫn mặc vừa in!');
     }
 
     public function test_product_review_supports_star_rating_images_and_displays_variant_to_other_customers(): void

@@ -151,6 +151,11 @@ class NewsArticle extends Model
         return $this->hasMany(NewsComment::class, 'news_article_id');
     }
 
+    public function topLevelComments(): HasMany
+    {
+        return $this->comments()->whereNull('parent_id');
+    }
+
     private function sanitizeContentNode(DOMNode $node): void
     {
         $children = [];
