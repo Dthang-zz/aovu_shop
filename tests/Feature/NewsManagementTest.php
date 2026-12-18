@@ -126,7 +126,7 @@ class NewsManagementTest extends TestCase
         $this->get(route('admin.news.preview', $article))
             ->assertOk()
             ->assertSee('Bản xem trước')
-            ->assertSee('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;', false)
+            ->assertDontSee('alert("xss")')
             ->assertDontSee('<script>alert("xss")</script>', false);
 
         $this->get(route('news.show', $article->slug))->assertNotFound();
@@ -169,6 +169,28 @@ class NewsManagementTest extends TestCase
             ->assertOk()
             ->assertSee('Thông tin về bộ sưu tập.');
         $this->get(route('news.show', $hiddenArticle->slug))->assertNotFound();
+    }
+
+    public function test_public_news_renders_safe_article_formatting_and_removes_unsafe_markup(): void
+    {
+        Storage::fake('public');
+        $article = $this->createArticle(null, [
+            'title' => 'Bài viết có định dạng',
+            'slug' => 'bai-viet-co-dinh-dang',
+            'content' => '<p onclick="alert(1)">Nội dung <strong>định dạng</strong>.</p><script>alert("xss")</script><a href="javascript:alert(1)">Liên kết</a>',
+            'featured_image' => 'news/missing.jpg',
+            'status' => NewsArticle::STATUS_PUBLISHED,
+        ]);
+
+        $this->get(route('news.show', $article->slug))
+            ->assertOk()
+            ->assertSee('<p>Nội dung <strong>định dạng</strong>.</p>', false)
+            ->assertSee('<a>Liên kết</a>', false)
+            ->assertDontSee('onclick', false)
+            ->assertDontSee('javascript:', false)
+            ->assertDontSee('<script>', false)
+            ->assertDontSee('alert("xss")', false)
+            ->assertDontSee('news/missing.jpg', false);
     }
 
     public function test_admin_can_manage_news_categories_and_cannot_delete_a_category_in_use(): void

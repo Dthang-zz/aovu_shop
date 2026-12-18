@@ -55,7 +55,7 @@
             @foreach ($articles as $article)
                 <article class="news-card">
                     <a href="{{ route('news.show', $article->slug) }}" class="news-thumb">
-                        @if ($article->featured_image)
+                        @if ($article->featured_image && Storage::disk('public')->exists($article->featured_image))
                             <img src="{{ Storage::disk('public')->url($article->featured_image) }}" alt="{{ $article->title }}" loading="lazy">
                         @else
                             <div class="news-thumb-empty">AOVU JOURNAL</div>
