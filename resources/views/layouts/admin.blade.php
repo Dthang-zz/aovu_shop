@@ -418,14 +418,7 @@
                                 <p>Bài viết & tin tức</p>
                             </a>
                         </li>
-                        <li class="nav-header">PHÂN TÍCH &amp; HỆ THỐNG</li>
-                        <li class="nav-item">
-                            <a href="{{ route('admin.search-analytics.index') }}"
-                                class="nav-link {{ request()->routeIs('admin.search-analytics.*') ? 'active' : '' }}">
-                                <i class="nav-icon fas fa-search"></i>
-                                <p>Từ khóa tìm kiếm</p>
-                            </a>
-                        </li>
+                        <li class="nav-header">HỆ THỐNG</li>
                         <li class="nav-item">
                             <a href="{{ route('admin.contacts.index') }}"
                                 class="nav-link {{ request()->routeIs('admin.contacts.*') ? 'active' : '' }}">

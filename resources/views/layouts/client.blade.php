@@ -12,17 +12,19 @@
     <link rel="stylesheet" href="{{ asset('adminlte/plugins/fontawesome-free/css/all.min.css') }}">
     <link rel="stylesheet" href="{{ asset('adminlte/dist/css/adminlte.min.css') }}">
     <link
-        href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=Playfair+Display:wght@400;500&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap"
         rel="stylesheet">
     @stack('styles')
     <style>
         :root {
             --blue: #1150ef;
-            --ink: #111318;
-            --muted: #747b89;
-            --line: #e9edf4;
-            --soft: #f5f7fb;
-            --gutter: clamp(16px, 4vw, 64px)
+            --blue-dark: #0d3db8;
+            --ink: #0f172a;
+            --muted: #64748b;
+            --line: #e5eaf3;
+            --soft: #f6f8fc;
+            --container: 1320px;
+            --gutter: clamp(16px, 3vw, 40px)
         }
 
         *,
@@ -39,7 +41,9 @@
             margin: 0;
             background: #fff;
             color: var(--ink);
-            font-family: Archivo, sans-serif;
+            font-family: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+            font-size: 14px;
+            line-height: 1.55;
             -webkit-font-smoothing: antialiased
         }
 
@@ -73,20 +77,21 @@
             grid-template-columns: 1fr auto 1fr;
             align-items: center;
             gap: 14px;
-            padding: 22px var(--gutter);
+            padding: 12px var(--gutter);
             background: rgba(17, 80, 239, .98);
             color: #fff;
-            box-shadow: 0 5px 22px rgba(9, 35, 100, .08);
-            transition: padding .28s ease, background .28s ease, box-shadow .28s ease, backdrop-filter .28s ease
+            box-shadow: 0 4px 18px rgba(9, 35, 100, .1);
+            transition: padding .25s ease, background .25s ease, box-shadow .25s ease
         }
 
         .aovu-brand {
             display: flex;
             align-items: center;
-            gap: 10px;
+            gap: 9px;
             width: max-content;
-            font: 600 21px Manrope, sans-serif;
-            letter-spacing: -.08em
+            font-size: 20px;
+            font-weight: 800;
+            letter-spacing: -.03em
         }
 
         .aovu-brand-mark {
@@ -109,11 +114,12 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            min-height: 40px;
-            padding: 0 14px;
+            min-height: 36px;
+            padding: 0 15px;
             border-radius: 999px;
-            font-size: 12px;
-            letter-spacing: -.02em;
+            font-size: 12.5px;
+            font-weight: 600;
+            letter-spacing: .01em;
             white-space: nowrap;
             transition: .2s
         }
@@ -348,28 +354,39 @@
         }
 
         .aovu-page-intro {
-            padding: clamp(52px, 8vw, 110px) var(--gutter) 34px;
-            background: linear-gradient(180deg, #1150ef 0%, #7ea7fa 45%, #fff 100%);
+            padding: clamp(28px, 4vw, 44px) var(--gutter) 28px;
+            background: linear-gradient(135deg, #1150ef 0%, #2563eb 65%, #3b82f6 100%);
             color: #fff
         }
 
         .aovu-eyebrow {
             font-size: 11px;
-            letter-spacing: .18em;
+            font-weight: 700;
+            letter-spacing: .14em;
             text-transform: uppercase;
-            opacity: .8
+            opacity: .88
         }
 
         .aovu-page-title {
-            margin: 12px 0 0;
-            font: 400 clamp(42px, 7vw, 88px)/.98 "Playfair Display", serif;
-            letter-spacing: -.04em
+            margin: 8px 0 0;
+            font-size: clamp(24px, 3vw, 34px);
+            font-weight: 700;
+            line-height: 1.2;
+            letter-spacing: -.025em
         }
 
         .aovu-page-subtitle {
-            max-width: 600px;
-            margin: 18px 0 0;
-            font: 400 clamp(14px, 1.5vw, 18px)/1.6 Manrope, sans-serif
+            max-width: 680px;
+            margin: 10px 0 0;
+            font-size: 14px;
+            line-height: 1.6;
+            opacity: .92
+        }
+
+        .aovu-container {
+            width: 100%;
+            max-width: var(--container);
+            margin: 0 auto
         }
 
         .aovu-placeholder {
@@ -540,36 +557,55 @@
         }
 
         .aovu-section-kicker {
-            color: #2456d9;
-            font-size: 10px;
+            color: #1150ef;
+            font-size: 11px;
             font-weight: 700;
-            letter-spacing: .2em;
+            letter-spacing: .12em;
             text-transform: uppercase
         }
 
         .aovu-section-title {
-            margin: 12px 0 0;
-            font: 400 clamp(36px, 5vw, 68px)/1.02 'Playfair Display', serif;
-            letter-spacing: -.035em
+            margin: 4px 0 0;
+            font-size: clamp(20px, 2.2vw, 26px);
+            font-weight: 700;
+            line-height: 1.25;
+            letter-spacing: -.02em;
+            color: #0f172a
+        }
+
+        .aovu-section-sub {
+            margin: 4px 0 0;
+            font-size: 13px;
+            color: #64748b
         }
 
         .aovu-section-head {
             display: flex;
-            align-items: end;
+            align-items: flex-end;
             justify-content: space-between;
-            gap: 20px;
-            margin-bottom: 30px
+            gap: 16px;
+            margin-bottom: 20px
         }
 
         .aovu-text-link {
             display: inline-flex;
             align-items: center;
-            gap: 12px;
-            padding-bottom: 7px;
-            border-bottom: 1px solid currentColor;
-            font-size: 11px;
-            letter-spacing: .08em;
-            white-space: nowrap
+            gap: 6px;
+            padding: 8px 14px;
+            border-radius: 999px;
+            border: 1px solid #d7e0f0;
+            background: #fff;
+            color: #1150ef;
+            font-size: 12px;
+            font-weight: 700;
+            white-space: nowrap;
+            transition: background .2s, color .2s, border-color .2s
+        }
+
+        .aovu-text-link:hover {
+            background: #1150ef;
+            border-color: #1150ef;
+            color: #fff
         }
 
         @keyframes aovuHeaderIn {
@@ -659,37 +695,15 @@
             AOVU
         </a>
         <nav class="aovu-nav" aria-label="Điều hướng chính">
-            <a href="{{ route('home') }}" class="{{ request()->routeIs('home') ? 'active' : '' }}">TRANG CHỦ</a>
+            <a href="{{ route('home') }}" class="{{ request()->routeIs('home') ? 'active' : '' }}">Trang chủ</a>
             <a href="{{ route('shop.products.index') }}"
-                class="{{ request()->routeIs('shop.products.*') ? 'active' : '' }}">SẢN PHẨM</a>
-            @if(($navCategories ?? collect())->isNotEmpty())
-                <div class="aovu-nav-dropdown">
-                    <button type="button" class="aovu-nav-dropbtn">DANH MỤC ▾</button>
-                    <div class="aovu-nav-menu">
-                        @foreach($navCategories as $navCat)
-                            <a href="{{ route('shop.products.index', ['category' => $navCat->id]) }}">
-                                <span>{{ $navCat->ten_danh_muc }}</span>
-                                @if(isset($navCat->products_count))
-                                    <span style="font-size:11px;color:#7a8599">{{ $navCat->products_count }}</span>
-                                @endif
-                            </a>
-                            @if($navCat->children->isNotEmpty())
-                                <div class="aovu-nav-sub">
-                                    @foreach($navCat->children as $navChild)
-                                        <a href="{{ route('shop.products.index', ['category' => $navChild->id]) }}">{{ $navChild->ten_danh_muc }}</a>
-                                    @endforeach
-                                </div>
-                            @endif
-                        @endforeach
-                    </div>
-                </div>
-            @endif
+                class="{{ request()->routeIs('shop.products.*') ? 'active' : '' }}">Sản phẩm</a>
             <a href="{{ Route::has('promotions.index') ? route('promotions.index') : '#' }}"
-                class="{{ request()->routeIs('promotions.*') ? 'active' : '' }}">KHUYẾN MÃI</a>
+                class="{{ request()->routeIs('promotions.*') ? 'active' : '' }}">Khuyến mãi</a>
             <a href="{{ Route::has('news.index') ? route('news.index') : '#' }}"
-                class="{{ request()->routeIs('news.*') ? 'active' : '' }}">TIN TỨC</a>
+                class="{{ request()->routeIs('news.*') ? 'active' : '' }}">Tin tức</a>
             <a href="{{ route('contact') }}"
-                class="{{ request()->routeIs('contact*') ? 'active' : '' }}">LIÊN HỆ</a>
+                class="{{ request()->routeIs('contact*') ? 'active' : '' }}">Liên hệ</a>
         </nav>
         <div class="aovu-actions">
             <button type="button" class="aovu-action" id="aovuSearchOpen" title="Tìm kiếm nhanh sản phẩm" style="padding:0 12px;">🔍 TÌM</button>
@@ -738,9 +752,13 @@
                 <a class="aovu-action account" href="{{ route('login') }}">ĐĂNG NHẬP</a>
                 <a class="aovu-action aovu-register-link" href="{{ route('register') }}">ĐĂNG KÝ</a>
             @endauth
+            @php
+                $initialCartCount = (int) collect((array) session('storefront_cart', []))
+                    ->sum(fn ($item): int => max(0, (int) (is_array($item) ? ($item['quantity'] ?? 0) : 0)));
+            @endphp
             <a class="aovu-action aovu-cart" href="{{ route('shop.cart') }}" style="position:relative;gap:6px;">
                 GIỎ HÀNG
-                <span id="aovuHeaderCartCount" style="display:none;min-width:19px;height:19px;padding:0 5px;border-radius:999px;background:#ef4444;color:#fff;font-size:10px;font-weight:700;align-items:center;justify-content:center;">0</span>
+                <span id="aovuHeaderCartCount" style="display:{{ $initialCartCount > 0 ? 'inline-flex' : 'none' }};min-width:19px;height:19px;padding:0 5px;border-radius:999px;background:#ef4444;color:#fff;font-size:10px;font-weight:700;align-items:center;justify-content:center;">{{ $initialCartCount }}</span>
             </a>
             <button class="aovu-menu-button" type="button" aria-label="Mở menu" aria-expanded="false"
                 aria-controls="aovuMobileNav">

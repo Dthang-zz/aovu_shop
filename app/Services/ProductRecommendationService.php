@@ -246,11 +246,12 @@ class ProductRecommendationService
     }
 
     /**
-     * Gợi ý sản phẩm cá nhân hóa dựa trên lịch sử xem, lịch sử tìm kiếm và đơn hàng đã mua.
+     * Gợi ý sản phẩm cá nhân hóa dựa trên lịch sử xem sản phẩm và danh mục quan tâm.
      *
+     * @param  array<int, int>  $excludeProductIds
      * @return EloquentCollection<int, Product>
      */
-    public function personalizedRecommendations(Request $request, int $limit = 4): EloquentCollection
+    public function personalizedRecommendations(Request $request, int $limit = 5, array $excludeProductIds = []): EloquentCollection
     {
         if (! Schema::hasTable('san_phams')) {
             return new EloquentCollection;
@@ -271,50 +272,58 @@ class ProductRecommendationService
         }
         $viewedIds = $viewedIds->unique()->values()->all();
 
-        $keywords = $this->recentKeywords($request, 4);
         $preferredCategoryIds = $viewedIds !== []
             ? Product::query()->whereIn('id', $viewedIds)->whereNotNull('danh_muc_id')->pluck('danh_muc_id')->unique()->all()
             : [];
 
         $recommended = new EloquentCollection;
+        $cleanExclude = array_values(array_unique(array_filter(array_map('intval', $excludeProductIds), fn (int $id): bool => $id > 0)));
 
-        if ($preferredCategoryIds !== [] || $keywords !== []) {
+        if ($preferredCategoryIds !== []) {
             $query = Product::query()
-                ->with('images')
+                ->with(['images', 'category'])
                 ->where('trang_thai', true)
-                ->where(function ($q) use ($preferredCategoryIds, $keywords): void {
-                    if ($preferredCategoryIds !== []) {
-                        $q->orWhereIn('danh_muc_id', $preferredCategoryIds);
-                    }
-                    foreach ($keywords as $word) {
-                        $q->orWhere('ten_san_pham', 'like', '%'.$word.'%');
-                    }
-                });
+                ->whereIn('danh_muc_id', $preferredCategoryIds);
 
-            if ($viewedIds !== []) {
-                $query->whereNotIn('id', array_slice($viewedIds, 0, 2));
+            $skipIds = array_values(array_unique(array_merge(array_slice($viewedIds, 0, 2), $cleanExclude)));
+            if ($skipIds !== []) {
+                $query->whereNotIn('id', $skipIds);
             }
 
             $recommended = $query
                 ->orderByDesc('noi_bat')
                 ->orderByDesc('da_ban')
+                ->orderByDesc('luot_xem')
                 ->orderByDesc('id')
                 ->limit($limit)
                 ->get();
         }
 
         if ($recommended->count() < $limit) {
-            $excludeIds = $recommended->pluck('id')->all();
+            $excludeIds = array_values(array_unique(array_merge($recommended->pluck('id')->all(), $cleanExclude)));
             $fallback = Product::query()
-                ->with('images')
+                ->with(['images', 'category'])
                 ->where('trang_thai', true)
-                ->whereNotIn('id', $excludeIds)
-                ->orderByDesc('noi_bat')
+                ->when($excludeIds !== [], fn ($q) => $q->whereNotIn('id', $excludeIds))
                 ->orderByDesc('luot_xem')
+                ->orderByDesc('da_ban')
                 ->orderByDesc('id')
                 ->limit($limit - $recommended->count())
                 ->get();
             $recommended = $recommended->concat($fallback);
+        }
+
+        if ($recommended->count() < $limit && $cleanExclude !== []) {
+            $currentIds = $recommended->pluck('id')->all();
+            $extra = Product::query()
+                ->with(['images', 'category'])
+                ->where('trang_thai', true)
+                ->when($currentIds !== [], fn ($q) => $q->whereNotIn('id', $currentIds))
+                ->orderByDesc('luot_xem')
+                ->orderByDesc('id')
+                ->limit($limit - $recommended->count())
+                ->get();
+            $recommended = $recommended->concat($extra);
         }
 
         return new EloquentCollection($recommended->all());

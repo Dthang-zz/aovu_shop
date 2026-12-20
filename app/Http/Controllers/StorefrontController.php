@@ -51,8 +51,9 @@ class StorefrontController extends Controller
             'collection' => ['nullable', 'integer', 'min:1'],
             'min_price' => ['nullable', 'numeric', 'min:0', 'max:1000000000'],
             'max_price' => ['nullable', 'numeric', 'min:0', 'max:1000000000'],
+            'sale' => ['nullable', 'in:1,true,on'],
             'rating' => ['nullable', 'integer', 'in:3,4,5'],
-            'sort' => ['nullable', 'in:newest,price_asc,price_desc,popular'],
+            'sort' => ['nullable', 'in:newest,best_selling,popular,price_asc,price_desc,discount,rating,name_asc'],
         ], [
             'rating.in' => 'Mức đánh giá không hợp lệ.',
             'sort.in' => 'Kiểu sắp xếp không hợp lệ.',
@@ -128,7 +129,35 @@ class StorefrontController extends Controller
             $query->where('gia_san_pham', '<=', $filters['max_price']);
         }
 
-        if (Schema::hasTable('danh_gias')) {
+        if (! empty($filters['sale'])) {
+            $query->where(function ($builder): void {
+                $builder->where(function ($sub): void {
+                    $sub->whereNotNull('san_phams.gia_khuyen_mai')
+                        ->where('san_phams.gia_khuyen_mai', '>', 0)
+                        ->whereColumn('san_phams.gia_khuyen_mai', '<', 'san_phams.gia_san_pham');
+                });
+
+                if (Schema::hasTable('promotions') && Schema::hasTable('promotion_products')) {
+                    $now = now();
+                    $promoProductIds = DB::table('promotion_products')
+                        ->join('promotions', 'promotions.id', '=', 'promotion_products.promotion_id')
+                        ->where('promotions.trang_thai', true)
+                        ->where('promotions.ngay_bat_dau', '<=', $now)
+                        ->where('promotions.ngay_ket_thuc', '>=', $now)
+                        ->pluck('promotion_products.product_id')
+                        ->map(fn ($id): int => (int) $id)
+                        ->unique()
+                        ->all();
+
+                    if ($promoProductIds !== []) {
+                        $builder->orWhereIn('san_phams.id', $promoProductIds);
+                    }
+                }
+            });
+        }
+
+        $hasReviewStats = Schema::hasTable('danh_gias');
+        if ($hasReviewStats) {
             $ratingStats = DB::table('danh_gias')
                 ->select('san_pham_id')
                 ->selectRaw('AVG(so_sao) as average_rating')
@@ -151,12 +180,19 @@ class StorefrontController extends Controller
                 ->selectRaw('0 as review_count');
         }
 
+        $effectivePriceSql = 'CASE WHEN san_phams.gia_khuyen_mai IS NOT NULL AND san_phams.gia_khuyen_mai > 0 AND san_phams.gia_khuyen_mai < san_phams.gia_san_pham THEN san_phams.gia_khuyen_mai ELSE san_phams.gia_san_pham END';
+
         $sort = $filters['sort'] ?? 'newest';
         match ($sort) {
-            'price_asc' => $query->orderBy('gia_san_pham')->orderByDesc('id'),
-            'price_desc' => $query->orderByDesc('gia_san_pham')->orderByDesc('id'),
-            'popular' => $query->orderByDesc('da_ban')->orderByDesc('luot_xem')->orderByDesc('id'),
-            default => $query->orderByDesc('ngay_nhap')->orderByDesc('id'),
+            'price_asc' => $query->orderByRaw($effectivePriceSql.' ASC')->orderByDesc('san_phams.id'),
+            'price_desc' => $query->orderByRaw($effectivePriceSql.' DESC')->orderByDesc('san_phams.id'),
+            'best_selling', 'popular' => $query->orderByDesc('san_phams.da_ban')->orderByDesc('san_phams.luot_xem')->orderByDesc('san_phams.id'),
+            'discount' => $query->orderByRaw('CASE WHEN san_phams.gia_san_pham > 0 AND san_phams.gia_khuyen_mai IS NOT NULL AND san_phams.gia_khuyen_mai > 0 AND san_phams.gia_khuyen_mai < san_phams.gia_san_pham THEN ((san_phams.gia_san_pham - san_phams.gia_khuyen_mai) * 1.0 / san_phams.gia_san_pham) ELSE 0 END DESC')->orderByDesc('san_phams.id'),
+            'rating' => $hasReviewStats
+                ? $query->orderByRaw('COALESCE(rating_stats.average_rating, 0) DESC')->orderByRaw('COALESCE(rating_stats.review_count, 0) DESC')->orderByDesc('san_phams.id')
+                : $query->orderByDesc('san_phams.da_ban')->orderByDesc('san_phams.id'),
+            'name_asc' => $query->orderBy('san_phams.ten_san_pham')->orderByDesc('san_phams.id'),
+            default => $query->orderByDesc('san_phams.ngay_nhap')->orderByDesc('san_phams.id'),
         };
 
         $products = $query->paginate(12)->withQueryString();
@@ -182,18 +218,6 @@ class StorefrontController extends Controller
             ? DB::table('bo_suu_taps')->where('trang_thai', true)->orderBy('thu_tu')->orderBy('ten_bo_suu_tap')->get(['id', 'ten_bo_suu_tap'])
             : collect();
 
-        if (! empty($filters['q'])) {
-            $recommendations->recordSearch($request, (string) $filters['q'], $products->total());
-        }
-
-        $recentSearches = $recommendations->recentKeywords($request, 6);
-        $searchRecommendations = empty($filters['q'])
-            ? $recommendations->productsForRecentSearches($request, 4)
-            : collect();
-        $searchRecommendationQuotes = $searchRecommendations->isNotEmpty()
-            ? $pricing->quotes($searchRecommendations)
-            : [];
-
         return view('storefront.products.index', [
             'banners' => Banner::query()->active()->ordered()->get(),
             'products' => $products,
@@ -204,9 +228,6 @@ class StorefrontController extends Controller
             'filters' => $filters,
             'sort' => $sort,
             'totalProducts' => Product::query()->where('trang_thai', true)->count(),
-            'recentSearches' => $recentSearches,
-            'searchRecommendations' => $searchRecommendations,
-            'searchRecommendationQuotes' => $searchRecommendationQuotes,
         ]);
     }
 
@@ -215,11 +236,9 @@ class StorefrontController extends Controller
      */
     public function searchSuggest(
         Request $request,
-        PromotionPricingService $pricing,
-        ProductRecommendationService $recommendations
+        PromotionPricingService $pricing
     ): JsonResponse {
         $keyword = trim((string) $request->query('q', ''));
-        $recentKeywords = $recommendations->recentKeywords($request, 6);
 
         $productsQuery = Product::query()
             ->with(['images', 'category'])
@@ -262,7 +281,6 @@ class StorefrontController extends Controller
 
         return response()->json([
             'keyword' => $keyword,
-            'recent_keywords' => $recentKeywords,
             'products' => $items,
             'search_url' => route('shop.products.index', $keyword !== '' ? ['q' => $keyword] : []),
         ]);

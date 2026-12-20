@@ -513,47 +513,64 @@ class ClientExtensionsTest extends TestCase
         ]);
     }
 
-    public function test_search_history_is_recorded_displayed_suggests_products_and_can_be_cleared(): void
+    public function test_catalog_hides_search_keyword_history_and_sorts_by_effective_price_and_criteria(): void
     {
         $customer = $this->createCustomer('search@example.test');
 
         Product::create([
-            'ma_san_pham' => 'SRCH-01',
-            'ten_san_pham' => 'Áo Khoác Gió Trẻ Em Năng Động',
-            'gia_san_pham' => 320000,
+            'ma_san_pham' => 'SRCH-HIGH',
+            'ten_san_pham' => 'Áo Khoác Giá Gốc Cao Nhưng Giảm Sâu',
+            'gia_san_pham' => 500000,
+            'gia_khuyen_mai' => 199000,
+            'da_ban' => 10,
+            'trang_thai' => true,
+        ]);
+        Product::create([
+            'ma_san_pham' => 'SRCH-MID',
+            'ten_san_pham' => 'Áo Thun Giá Thường 300K',
+            'gia_san_pham' => 300000,
+            'da_ban' => 50,
             'trang_thai' => true,
         ]);
 
-        // Performing a search records the keyword in search_histories
+        // Search still returns matching products, without showing or recording recent search keyword history
         $this->actingAs($customer)
-            ->get(route('shop.products.index', ['q' => 'Áo Khoác Gió']))
+            ->get(route('shop.products.index', ['q' => 'Áo']))
             ->assertOk()
-            ->assertSee('Áo Khoác Gió Trẻ Em Năng Động')
-            ->assertSee('Tìm kiếm gần đây');
+            ->assertSee('Áo Khoác Giá Gốc Cao Nhưng Giảm Sâu')
+            ->assertDontSee('Tìm kiếm gần đây')
+            ->assertDontSee('GỢI Ý THEO TÌM KIẾM GẦN ĐÂY')
+            ->assertDontSee('DANH MỤC ▾');
 
-        $this->assertDatabaseHas('search_histories', [
-            'tai_khoan_id' => $customer->id,
-            'keyword' => 'Áo Khoác Gió',
-            'results_count' => 1,
-        ]);
+        $this->assertDatabaseCount('search_histories', 0);
 
-        // Visiting /shop without query shows the recent keyword chip and recommendations
+        // Sort by price_asc uses effective sale price (199.000đ < 300.000đ)
         $this->actingAs($customer)
-            ->get(route('shop.products.index'))
+            ->get(route('shop.products.index', ['sort' => 'price_asc']))
             ->assertOk()
-            ->assertSee('Tìm kiếm gần đây')
-            ->assertSee('Áo Khoác Gió')
-            ->assertSee('GỢI Ý THEO TÌM KIẾM GẦN ĐÂY');
+            ->assertSeeInOrder(['Áo Khoác Giá Gốc Cao Nhưng Giảm Sâu', 'Áo Thun Giá Thường 300K']);
 
-        // Clearing search history deletes user's recorded keywords
+        // Sort by best_selling orders by da_ban desc (50 > 10)
         $this->actingAs($customer)
-            ->delete(route('shop.search-history.clear'))
-            ->assertRedirect();
+            ->get(route('shop.products.index', ['sort' => 'best_selling']))
+            ->assertOk()
+            ->assertSeeInOrder(['Áo Thun Giá Thường 300K', 'Áo Khoác Giá Gốc Cao Nhưng Giảm Sâu']);
 
-        $this->assertDatabaseMissing('search_histories', [
-            'tai_khoan_id' => $customer->id,
-            'keyword' => 'Áo Khoác Gió',
-        ]);
+        // Sort by discount puts discounted product first
+        $this->actingAs($customer)
+            ->get(route('shop.products.index', ['sort' => 'discount']))
+            ->assertOk()
+            ->assertSeeInOrder(['Áo Khoác Giá Gốc Cao Nhưng Giảm Sâu', 'Áo Thun Giá Thường 300K']);
+
+        // Homepage uses Be Vietnam Pro and displays clear section criteria without redundant DANH MỤC nav dropdown
+        $this->actingAs($customer)
+            ->get(route('home'))
+            ->assertOk()
+            ->assertSee('Be Vietnam Pro')
+            ->assertDontSee('DANH MỤC ▾')
+            ->assertSee('Sản phẩm khuyến mãi')
+            ->assertSee('Sản phẩm bán chạy')
+            ->assertSee('Sản phẩm mới nhất');
     }
 
     public function test_product_detail_records_view_shows_gallery_related_combo_and_homepage_personalization(): void

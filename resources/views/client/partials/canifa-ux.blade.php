@@ -420,11 +420,6 @@ document.addEventListener('DOMContentLoaded', function() {
             if (!res.ok) return;
             const data = await res.json();
             let html = '';
-            if (Array.isArray(data.recent_keywords) && data.recent_keywords.length > 0) {
-                html += '<div style="margin-bottom:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;"><span style="font-size:12px;color:#64748b;font-weight:600;">Tìm gần đây:</span>' +
-                    data.recent_keywords.map(k => `<a href="${data.search_url.split('?')[0]}?q=${encodeURIComponent(k)}" style="padding:4px 10px;border-radius:999px;background:#f1f5f9;color:#1e293b;font-size:12px;">${k}</a>`).join('') +
-                    '</div>';
-            }
             const items = Array.isArray(data.products) ? data.products : [];
             if (items.length === 0) {
                 html += '<p style="font-size:13px;color:#64748b;margin:10px 0 0;">Không tìm thấy sản phẩm phù hợp với từ khóa này.</p>';
