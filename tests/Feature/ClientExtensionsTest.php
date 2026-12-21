@@ -953,12 +953,27 @@ class ClientExtensionsTest extends TestCase
                 'shipping_fee' => 25000,
                 'free_shipping_threshold' => 500000,
                 'loyalty_vnd_per_point' => 10000,
+                'ai_size_guide' => 'Size L: 170–180 cm, 65–75 kg.',
+                'ai_return_policy' => 'Đổi size trong 7 ngày.',
+                'ai_delivery_time' => 'Giao nội thành trong 1–2 ngày.',
             ])
             ->assertRedirect(route('admin.settings.index'));
 
         $this->assertDatabaseHas('settings', [
             'key' => 'store_name',
             'value' => 'AOVU Shop Pro',
+        ]);
+        $this->assertDatabaseHas('settings', [
+            'key' => 'ai_size_guide',
+            'value' => 'Size L: 170–180 cm, 65–75 kg.',
+        ]);
+        $this->assertDatabaseHas('settings', [
+            'key' => 'ai_return_policy',
+            'value' => 'Đổi size trong 7 ngày.',
+        ]);
+        $this->assertDatabaseHas('settings', [
+            'key' => 'ai_delivery_time',
+            'value' => 'Giao nội thành trong 1–2 ngày.',
         ]);
 
         // Admin updates a pending order step-by-step: Processing -> Shipping -> Completed

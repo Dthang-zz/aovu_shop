@@ -95,7 +95,7 @@ class SupportChatController extends Controller
             'sender_type' => SupportMessage::SENDER_AI,
             'sender_name' => 'Trợ lý AOVU AI',
             'body' => $aiReply
-                ?? 'Trợ lý AI đang chưa sẵn sàng. Bạn vẫn có thể gửi tin nhắn để đội ngũ AOVU hỗ trợ trực tiếp.',
+                ?? 'Em chưa thể trả lời ngay lúc này. Anh/chị vui lòng thử lại sau hoặc gửi tin nhắn để đội ngũ AOVU hỗ trợ ạ.',
         ]);
         $conversation->touch();
         $messages[] = $this->formatMessage($aiMessage);
