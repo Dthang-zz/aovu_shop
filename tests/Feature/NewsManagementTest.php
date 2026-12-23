@@ -126,7 +126,7 @@ class NewsManagementTest extends TestCase
         $this->get(route('admin.news.preview', $article))
             ->assertOk()
             ->assertSee('Bản xem trước')
-            ->assertSee('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;', false)
+            ->assertDontSee('alert("xss")')
             ->assertDontSee('<script>alert("xss")</script>', false);
 
         $this->get(route('news.show', $article->slug))->assertNotFound();
@@ -169,6 +169,76 @@ class NewsManagementTest extends TestCase
             ->assertOk()
             ->assertSee('Thông tin về bộ sưu tập.');
         $this->get(route('news.show', $hiddenArticle->slug))->assertNotFound();
+    }
+
+    public function test_public_news_filters_articles_by_keyword_category_and_sort_order(): void
+    {
+        $category = NewsCategory::create([
+            'name' => 'Cẩm nang',
+            'slug' => 'cam-nang',
+            'is_active' => true,
+        ]);
+        $otherCategory = NewsCategory::create([
+            'name' => 'Phong cách',
+            'slug' => 'phong-cach',
+            'is_active' => true,
+        ]);
+
+        $olderArticle = $this->createArticle($category, [
+            'title' => 'Bảng size quần áo',
+            'slug' => 'bang-size-quan-ao',
+            'status' => NewsArticle::STATUS_PUBLISHED,
+            'published_at' => now()->subDays(2),
+        ]);
+        $newerArticle = $this->createArticle($category, [
+            'title' => 'Chọn size áo basic',
+            'slug' => 'chon-size-ao-basic',
+            'status' => NewsArticle::STATUS_PUBLISHED,
+            'published_at' => now()->subDay(),
+        ]);
+        $this->createArticle($otherCategory, [
+            'title' => 'Bảng size áo khoác',
+            'slug' => 'bang-size-ao-khoac',
+            'status' => NewsArticle::STATUS_PUBLISHED,
+            'published_at' => now(),
+        ]);
+
+        $response = $this->get(route('news.index', [
+            'category' => $category->slug,
+            'q' => 'size',
+            'sort' => 'oldest',
+        ]))
+            ->assertOk()
+            ->assertSee($olderArticle->title)
+            ->assertSee($newerArticle->title)
+            ->assertDontSee('Bảng size áo khoác');
+
+        $this->assertLessThan(
+            strpos($response->getContent(), $newerArticle->title),
+            strpos($response->getContent(), $olderArticle->title)
+        );
+    }
+
+    public function test_public_news_renders_safe_article_formatting_and_removes_unsafe_markup(): void
+    {
+        Storage::fake('public');
+        $article = $this->createArticle(null, [
+            'title' => 'Bài viết có định dạng',
+            'slug' => 'bai-viet-co-dinh-dang',
+            'content' => '<p onclick="alert(1)">Nội dung <strong>định dạng</strong>.</p><script>alert("xss")</script><a href="javascript:alert(1)">Liên kết</a>',
+            'featured_image' => 'news/missing.jpg',
+            'status' => NewsArticle::STATUS_PUBLISHED,
+        ]);
+
+        $this->get(route('news.show', $article->slug))
+            ->assertOk()
+            ->assertSee('<p>Nội dung <strong>định dạng</strong>.</p>', false)
+            ->assertSee('<a>Liên kết</a>', false)
+            ->assertDontSee('onclick', false)
+            ->assertDontSee('javascript:', false)
+            ->assertDontSee('<script>', false)
+            ->assertDontSee('alert("xss")', false)
+            ->assertDontSee('news/missing.jpg', false);
     }
 
     public function test_admin_can_manage_news_categories_and_cannot_delete_a_category_in_use(): void

@@ -5,29 +5,44 @@ namespace App\Http\Controllers;
 use App\Models\NewsArticle;
 use App\Models\NewsCategory;
 use App\Models\NewsComment;
+use App\Models\TaiKhoan;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class NewsController extends Controller
 {
     public function index(Request $request): View
     {
-        $categorySlug = $request->query('category');
+        $filters = $request->validate([
+            'category' => ['nullable', 'string', 'max:255'],
+            'q' => ['nullable', 'string', 'max:255'],
+            'sort' => ['nullable', Rule::in(['newest', 'oldest'])],
+        ]);
+        $categorySlug = $filters['category'] ?? null;
+        $searchQuery = trim($filters['q'] ?? '');
+        $sortOrder = $filters['sort'] ?? 'newest';
+
         $articles = NewsArticle::query()
             ->with('category')
             ->where('status', NewsArticle::STATUS_PUBLISHED)
             ->whereNotNull('published_at')
             ->where('published_at', '<=', now())
+            ->when($searchQuery, function (Builder $query, string $search): void {
+                $query->where(function (Builder $searchQuery) use ($search): void {
+                    $searchQuery->where('title', 'like', "%{$search}%")
+                        ->orWhere('excerpt', 'like', "%{$search}%");
+                });
+            })
             ->when($categorySlug, function (Builder $query, string $slug): void {
                 $query->whereHas('category', fn (Builder $categoryQuery) => $categoryQuery
                     ->where('slug', $slug)
                     ->where('is_active', true));
             })
-            ->orderByDesc('published_at')
+            ->orderBy('published_at', $sortOrder === 'oldest' ? 'asc' : 'desc')
             ->paginate(12)
             ->withQueryString();
 
@@ -35,6 +50,8 @@ class NewsController extends Controller
             'articles' => $articles,
             'categories' => NewsCategory::query()->where('is_active', true)->orderBy('name')->get(),
             'selectedCategory' => $categorySlug,
+            'searchQuery' => $searchQuery,
+            'sortOrder' => $sortOrder,
         ]);
     }
 
@@ -49,13 +66,18 @@ class NewsController extends Controller
             ->firstOrFail();
 
         $comments = Schema::hasTable('news_comments')
-            ? NewsComment::query()
-                ->where('news_article_id', $article->id)
-                ->where('is_visible', true)
+            ? $article->topLevelComments()
+                ->with(['account', 'replies'])
+                ->where('status', NewsComment::STATUS_VISIBLE)
+                ->orderByDesc('created_at')
                 ->orderByDesc('id')
-                ->limit(50)
-                ->get()
+                ->paginate(10)
             : collect();
+        $commentCount = Schema::hasTable('news_comments')
+            ? $article->comments()
+                ->where('status', NewsComment::STATUS_VISIBLE)
+                ->count()
+            : 0;
 
         $relatedArticles = NewsArticle::query()
             ->with('category')
@@ -71,6 +93,7 @@ class NewsController extends Controller
         return view('news.show', [
             'article' => $article,
             'comments' => $comments,
+            'commentCount' => $commentCount,
             'relatedArticles' => $relatedArticles,
             'preview' => false,
         ]);
@@ -78,41 +101,112 @@ class NewsController extends Controller
 
     public function storeComment(Request $request, string $slug): RedirectResponse
     {
-        $article = NewsArticle::query()
+        $article = $this->publishedArticle($slug);
+        $account = $request->user();
+        abort_unless($account instanceof TaiKhoan, 403);
+
+        $validated = $request->validate([
+            'content' => ['required', 'string', 'max:2000'],
+        ], [
+            'content.required' => 'Vui lòng nhập nội dung bình luận.',
+            'content.max' => 'Bình luận không vượt quá 2000 ký tự.',
+        ]);
+
+        NewsComment::create([
+            'news_article_id' => $article->id,
+            'tai_khoan_id' => $account->id,
+            'author_name' => trim($account->ho_ten) ?: 'Thành viên AOVU',
+            'content' => trim((string) $validated['content']),
+            'status' => NewsComment::STATUS_HIDDEN,
+            'is_admin' => false,
+        ]);
+
+        return redirect()
+            ->to(route('news.show', $article->slug).'#comments')
+            ->with('success', 'Bình luận đã được gửi và đang chờ quản trị viên duyệt.');
+    }
+
+    public function replyComment(Request $request, string $slug, NewsComment $comment): RedirectResponse
+    {
+        $article = $this->publishedArticle($slug);
+        $account = $request->user();
+        abort_unless($account instanceof TaiKhoan, 403);
+        abort_unless(
+            $comment->news_article_id === $article->id && $comment->status,
+            404
+        );
+
+        $validated = $request->validate([
+            'content' => ['required', 'string', 'max:2000'],
+        ], [
+            'content.required' => 'Vui lòng nhập nội dung trả lời.',
+            'content.max' => 'Nội dung trả lời không vượt quá 2000 ký tự.',
+        ]);
+
+        NewsComment::query()->create([
+            'news_article_id' => $article->id,
+            'tai_khoan_id' => $account->id,
+            'parent_id' => $comment->id,
+            'author_name' => trim($account->ho_ten) ?: 'Thành viên AOVU',
+            'content' => trim((string) $validated['content']),
+            'status' => NewsComment::STATUS_HIDDEN,
+            'is_admin' => false,
+        ]);
+
+        return redirect()
+            ->to(route('news.show', $article->slug).'#comments')
+            ->with('success', 'Trả lời đã được gửi và đang chờ quản trị viên duyệt.');
+    }
+
+    public function updateComment(Request $request, string $slug, NewsComment $comment): RedirectResponse
+    {
+        $article = $this->publishedArticle($slug);
+        $this->authorizeCommentOwner($request, $article, $comment);
+
+        $validated = $request->validate([
+            'content' => ['required', 'string', 'max:2000'],
+        ], [
+            'content.required' => 'Vui lòng nhập nội dung bình luận.',
+            'content.max' => 'Bình luận không vượt quá 2000 ký tự.',
+        ]);
+
+        $comment->update([
+            'content' => trim((string) $validated['content']),
+            'status' => NewsComment::STATUS_HIDDEN,
+        ]);
+
+        return redirect()
+            ->to(route('news.show', $article->slug).'#comments')
+            ->with('success', 'Bình luận đã được cập nhật và đang chờ quản trị viên duyệt lại.');
+    }
+
+    public function destroyComment(Request $request, string $slug, NewsComment $comment): RedirectResponse
+    {
+        $article = $this->publishedArticle($slug);
+        $this->authorizeCommentOwner($request, $article, $comment);
+        $comment->delete();
+
+        return redirect()
+            ->to(route('news.show', $article->slug).'#comments')
+            ->with('success', 'Đã xóa bình luận.');
+    }
+
+    private function publishedArticle(string $slug): NewsArticle
+    {
+        return NewsArticle::query()
             ->where('slug', $slug)
             ->where('status', NewsArticle::STATUS_PUBLISHED)
             ->whereNotNull('published_at')
             ->where('published_at', '<=', now())
             ->firstOrFail();
+    }
 
-        $rules = [
-            'content' => ['required', 'string', 'max:1000'],
-        ];
-        if (! Auth::check()) {
-            $rules['author_name'] = ['required', 'string', 'max:100'];
-        }
-
-        $validated = $request->validate($rules, [
-            'author_name.required' => 'Vui lòng nhập tên của bạn.',
-            'author_name.max' => 'Tên không vượt quá 100 ký tự.',
-            'content.required' => 'Vui lòng nhập nội dung bình luận.',
-            'content.max' => 'Bình luận không vượt quá 1000 ký tự.',
-        ]);
-
-        $authorName = Auth::check()
-            ? (trim((string) (Auth::user()->ho_ten ?? '')) ?: 'Thành viên AOVU')
-            : trim((string) $validated['author_name']);
-
-        NewsComment::create([
-            'news_article_id' => $article->id,
-            'tai_khoan_id' => Auth::id(),
-            'author_name' => $authorName,
-            'content' => trim((string) $validated['content']),
-            'is_visible' => true,
-        ]);
-
-        return redirect()
-            ->to(route('news.show', $article->slug).'#comments')
-            ->with('success', 'Cảm ơn bạn đã gửi bình luận!');
+    private function authorizeCommentOwner(Request $request, NewsArticle $article, NewsComment $comment): void
+    {
+        abort_unless(
+            $comment->news_article_id === $article->id
+                && $comment->tai_khoan_id === $request->user()?->getAuthIdentifier(),
+            403
+        );
     }
 }

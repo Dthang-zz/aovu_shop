@@ -2,7 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Models\ChucVu;
 use App\Models\Product;
+use App\Models\Promotion;
+use App\Models\TaiKhoan;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -10,6 +13,23 @@ use Tests\TestCase;
 class PromotionManagementTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $adminRole = ChucVu::firstOrCreate(['ten_chuc_vu' => 'Admin']);
+        $admin = TaiKhoan::create([
+            'ho_ten' => 'Quản trị viên',
+            'email' => 'admin-promo@example.test',
+            'mat_khau' => 'Password123!',
+            'chuc_vu_id' => $adminRole->id,
+            'trang_thai' => true,
+            'ngay_tao' => now(),
+        ]);
+
+        $this->actingAs($admin);
+    }
 
     public function test_admin_can_create_percentage_campaign_for_selected_products(): void
     {
@@ -130,5 +150,28 @@ class PromotionManagementTest extends TestCase
             ->assertSee('Áo áp dụng khuyến mãi')
             ->assertSee('PROMO-DETAIL-001')
             ->assertSee('350.000');
+    }
+
+    public function test_edit_fixed_promotion_renders_fixed_input_and_hides_disabled_percent_input(): void
+    {
+        $promotionId = DB::table('promotions')->insertGetId([
+            'ten_chuong_trinh' => 'Fixed Edit Form',
+            'loai_giam' => 'fixed',
+            'phan_tram_giam' => 0,
+            'so_tien_giam' => 40000,
+            'ngay_bat_dau' => now()->subDay(),
+            'ngay_ket_thuc' => now()->addDay(),
+            'trang_thai' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $response = $this->get(route('admin.promotions.edit', $promotionId))->assertOk();
+        $html = $response->getContent();
+
+        $this->assertMatchesRegularExpression('/id="percentDiscountGroup"[^>]*display:\s*none/i', $html);
+        $this->assertMatchesRegularExpression('/id="phan_tram_giam"[^>]*\bdisabled\b/i', $html);
+        $this->assertDoesNotMatchRegularExpression('/id="fixedDiscountGroup"[^>]*display:\s*none/i', $html);
+        $this->assertMatchesRegularExpression('/id="so_tien_giam"[^>]*value="40000"/i', $html);
     }
 }

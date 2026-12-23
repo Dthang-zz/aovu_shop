@@ -116,6 +116,11 @@ class TaiKhoan extends Authenticatable
         return $this->hasMany(ReturnRequest::class, 'tai_khoan_id')->orderByDesc('ngay_tao');
     }
 
+    public function newsComments(): HasMany
+    {
+        return $this->hasMany(NewsComment::class, 'tai_khoan_id');
+    }
+
     public function isAdmin(): bool
     {
         $role = Str::lower(trim((string) $this->chucVu?->ten_chuc_vu));

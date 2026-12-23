@@ -16,9 +16,15 @@ class Order extends Model
 
     public const STATUS_CANCELLED = 4;
 
+    public const STATUS_PARTIAL_RETURN = 5;
+
+    public const STATUS_RETURNED = 6;
+
     public const PAYMENT_UNPAID = 0;
 
     public const PAYMENT_PAID = 1;
+
+    public const PAYMENT_REFUNDED = 2;
 
     protected $table = 'don_hangs';
 
@@ -56,6 +62,8 @@ class Order extends Model
             self::STATUS_SHIPPING => 'Đang giao',
             self::STATUS_COMPLETED => 'Hoàn thành',
             self::STATUS_CANCELLED => 'Đã hủy',
+            self::STATUS_PARTIAL_RETURN => 'Trả hàng một phần',
+            self::STATUS_RETURNED => 'Đã trả hàng / Hoàn tiền',
         ];
     }
 
@@ -70,6 +78,8 @@ class Order extends Model
             self::STATUS_SHIPPING => 'info',
             self::STATUS_COMPLETED => 'success',
             self::STATUS_CANCELLED => 'secondary',
+            self::STATUS_PARTIAL_RETURN => 'warning',
+            self::STATUS_RETURNED => 'dark',
         ];
     }
 
@@ -81,13 +91,10 @@ class Order extends Model
         return match ($status) {
             self::STATUS_PENDING => [
                 self::STATUS_PROCESSING,
-                self::STATUS_SHIPPING,
-                self::STATUS_COMPLETED,
                 self::STATUS_CANCELLED,
             ],
             self::STATUS_PROCESSING => [
                 self::STATUS_SHIPPING,
-                self::STATUS_COMPLETED,
                 self::STATUS_CANCELLED,
             ],
             self::STATUS_SHIPPING => [
@@ -103,6 +110,7 @@ class Order extends Model
         return match ($status) {
             self::PAYMENT_UNPAID => 'Chưa thanh toán',
             self::PAYMENT_PAID => 'Đã thanh toán',
+            self::PAYMENT_REFUNDED => 'Đã hoàn tiền',
             default => 'Không xác định',
         };
     }

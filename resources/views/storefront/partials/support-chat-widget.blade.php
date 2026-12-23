@@ -89,6 +89,13 @@
         border-left: 3px solid #2e8b57;
     }
 
+    #support-chat-widget .support-chat-typing {
+        margin: 0 0 10px;
+        color: #687485;
+        font-size: .85rem;
+        font-style: italic;
+    }
+
     #support-chat-widget .support-chat-message small {
         display: block;
         margin-top: 4px;
@@ -126,6 +133,7 @@
             <div class="support-chat-error" data-chat-error role="status" aria-live="polite"></div>
             <div class="support-chat-returns mb-2" data-chat-returns hidden aria-live="polite"></div>
             <div class="support-chat-messages" data-chat-messages aria-live="polite"></div>
+            <div class="support-chat-typing" data-chat-typing role="status" aria-live="polite" hidden>Đang nhập...</div>
             <p class="text-muted small mb-2" data-chat-closed hidden>
                 Hội thoại này đã được đóng. Bạn có thể bắt đầu một cuộc trò chuyện mới.
             </p>
@@ -187,11 +195,79 @@
         var startForm = widget.querySelector('[data-chat-start]');
         var replyForm = widget.querySelector('[data-chat-reply]');
         var error = widget.querySelector('[data-chat-error]');
+        var typing = widget.querySelector('[data-chat-typing]');
         var closedNote = widget.querySelector('[data-chat-closed]');
         var newChatButton = widget.querySelector('[data-chat-new]');
         var conversation = null;
         var lastMessageId = 0;
         var pollTimer = null;
+
+        function appendTextWithBreaks(container, text) {
+            text.split('\n').forEach(function (line, index) {
+                if (index > 0) container.appendChild(document.createElement('br'));
+                container.appendChild(document.createTextNode(line));
+            });
+        }
+
+        function appendSafeLink(container, label, href) {
+            var url;
+            try {
+                url = new URL(href, window.location.origin);
+            } catch (error) {
+                appendTextWithBreaks(container, label);
+                return;
+            }
+
+            if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+                appendTextWithBreaks(container, label);
+                return;
+            }
+
+            var link = document.createElement('a');
+            link.href = url.href;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = label;
+            container.appendChild(link);
+        }
+
+        function renderMessageBody(container, text) {
+            var tokenPattern = /\*\*([^*\n]+)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>]+)/g;
+            var cursor = 0;
+            var match;
+
+            while ((match = tokenPattern.exec(text)) !== null) {
+                appendTextWithBreaks(container, text.slice(cursor, match.index));
+
+                if (match[1]) {
+                    var strong = document.createElement('strong');
+                    strong.textContent = match[1];
+                    container.appendChild(strong);
+                } else if (match[2]) {
+                    appendSafeLink(container, match[2], match[3]);
+                } else {
+                    var rawUrl = match[4];
+                    var trailingPunctuation = rawUrl.match(/[.,!?;:]+$/);
+                    var href = trailingPunctuation
+                        ? rawUrl.slice(0, -trailingPunctuation[0].length)
+                        : rawUrl;
+                    appendSafeLink(container, href, href);
+                    if (trailingPunctuation) {
+                        container.appendChild(document.createTextNode(trailingPunctuation[0]));
+                    }
+                }
+
+                cursor = tokenPattern.lastIndex;
+            }
+
+            appendTextWithBreaks(container, text.slice(cursor));
+        }
+
+        function setTyping(isTyping) {
+            typing.hidden = !isTyping;
+            startForm.querySelector('button[type="submit"]').disabled = isTyping;
+            replyForm.querySelector('button[type="submit"]').disabled = isTyping;
+        }
 
         function appendMessage(message) {
             if (messageList.querySelector('[data-message-id="' + message.id + '"]')) return;
@@ -203,7 +279,7 @@
             bubble.dataset.messageId = message.id;
 
             var body = document.createElement('div');
-            body.textContent = message.body;
+            renderMessageBody(body, message.body);
             bubble.appendChild(body);
 
             var time = document.createElement('small');
@@ -302,6 +378,7 @@
             event.preventDefault();
             error.textContent = '';
             var values = new FormData(startForm);
+            setTyping(true);
 
             try {
                 var data = await request(widget.dataset.sendUrl, {
@@ -316,6 +393,8 @@
                 renderState(data, true);
             } catch (requestError) {
                 error.textContent = requestError.message;
+            } finally {
+                setTyping(false);
             }
         });
 
@@ -323,6 +402,7 @@
             event.preventDefault();
             error.textContent = '';
             var values = new FormData(replyForm);
+            setTyping(true);
 
             try {
                 var data = await request(widget.dataset.sendUrl, {
@@ -333,6 +413,8 @@
                 renderState(data, false);
             } catch (requestError) {
                 error.textContent = requestError.message;
+            } finally {
+                setTyping(false);
             }
         });
     }());

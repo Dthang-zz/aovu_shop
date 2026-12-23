@@ -36,8 +36,11 @@ class ReturnRequestController extends Controller
             });
         }
 
-        if ($request->filled('status') && is_numeric($request->query('status'))) {
-            $query->where('returns.trang_thai', (int) $request->query('status'));
+        $statusFilter = $request->query('status');
+        if ($statusFilter === 'open') {
+            $query->whereIn('returns.trang_thai', ReturnRequestModel::pendingQueueStatuses());
+        } elseif ($request->filled('status') && is_numeric($statusFilter)) {
+            $query->where('returns.trang_thai', (int) $statusFilter);
         }
 
         if ($request->filled('type') && is_numeric($request->query('type'))) {
@@ -419,6 +422,11 @@ class ReturnRequestController extends Controller
                 'created_at' => now(),
             ]);
 
+            if ($targetStatus === ReturnRequestModel::STATUS_COMPLETED
+                && (int) $record->loai_yeu_cau === ReturnRequestModel::TYPE_RETURN) {
+                ReturnRequestModel::syncOrderReturnStatus((int) $record->don_hang_id);
+            }
+
             $this->notifyCustomer($workflow, $record, $staffReply);
         });
 
@@ -510,7 +518,7 @@ class ReturnRequestController extends Controller
                 ]);
             }
 
-            if ((int) $order->trang_thai !== Order::STATUS_COMPLETED) {
+            if (! in_array((int) $order->trang_thai, [Order::STATUS_COMPLETED, Order::STATUS_PARTIAL_RETURN], true)) {
                 throw ValidationException::withMessages([
                     'order_id' => 'Chỉ được tạo yêu cầu đổi/trả cho đơn hàng đã hoàn thành.',
                 ]);

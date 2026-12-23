@@ -8,6 +8,11 @@
     @if (session('success'))
         <div class="alert alert-success">{{ session('success') }}</div>
     @endif
+    @unless ($settingsAvailable)
+        <div class="alert alert-warning">
+            Bảng cấu hình cửa hàng chưa có trong cơ sở dữ liệu. Vui lòng chạy <code>php artisan migrate</code> để lưu cấu hình.
+        </div>
+    @endunless
 
     <div class="card">
         <form method="POST" action="{{ route('admin.settings.update') }}">
@@ -51,9 +56,30 @@
                         <input type="number" name="loyalty_vnd_per_point" class="form-control" min="1000" value="{{ old('loyalty_vnd_per_point', $settings['loyalty_vnd_per_point'] ?? 10000) }}" required>
                     </div>
                 </div>
+
+                <h6 class="font-weight-bold text-primary mt-4 mb-3">3. Chính sách &amp; thông tin AI CSKH</h6>
+                <div class="form-group">
+                    <label for="ai_size_guide">Bảng quy đổi size theo chiều cao / cân nặng</label>
+                    <textarea id="ai_size_guide" name="ai_size_guide" class="form-control" rows="4"
+                        maxlength="5000" placeholder="Nhập bảng size đã được AOVU xác nhận. Để trống nếu chưa có dữ liệu.">{{ old('ai_size_guide', $settings['ai_size_guide'] ?? '') }}</textarea>
+                    <small class="form-text text-muted">AI sẽ không tự ước lượng size nếu mục này chưa được cấu hình.</small>
+                </div>
+                <div class="form-group">
+                    <label for="ai_return_policy">Chính sách đổi trả</label>
+                    <textarea id="ai_return_policy" name="ai_return_policy" class="form-control" rows="3"
+                        maxlength="5000">{{ old('ai_return_policy', $settings['ai_return_policy'] ?? '') }}</textarea>
+                </div>
+                <div class="form-group">
+                    <label for="ai_delivery_time">Thời gian xử lý và giao hàng</label>
+                    <textarea id="ai_delivery_time" name="ai_delivery_time" class="form-control" rows="3"
+                        maxlength="3000">{{ old('ai_delivery_time', $settings['ai_delivery_time'] ?? '') }}</textarea>
+                    <small class="form-text text-muted">Phí vận chuyển, ngưỡng miễn phí và hotline được lấy từ thông tin cửa hàng bên trên.</small>
+                </div>
             </div>
             <div class="card-footer">
-                <button type="submit" class="btn btn-primary"><i class="fas fa-save mr-1"></i> Lưu cấu hình hệ thống</button>
+                <button type="submit" class="btn btn-primary" @disabled(! $settingsAvailable)>
+                    <i class="fas fa-save mr-1"></i> Lưu cấu hình hệ thống
+                </button>
             </div>
         </form>
     </div>

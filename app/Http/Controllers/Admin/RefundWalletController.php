@@ -12,6 +12,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
@@ -146,6 +147,7 @@ class RefundWalletController extends Controller
                 'refunded_at' => $paidAt,
             ]);
             $refund->update(['trang_thai' => ReturnRequest::STATUS_REFUNDED]);
+            ReturnRequest::syncOrderReturnStatus((int) $refund->don_hang_id, Auth::id());
 
             if (! empty($refund->tai_khoan_id) && Schema::hasTable('wallets')) {
                 app(WalletService::class)->credit(

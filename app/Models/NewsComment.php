@@ -4,15 +4,22 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class NewsComment extends Model
 {
+    public const STATUS_HIDDEN = 0;
+
+    public const STATUS_VISIBLE = 1;
+
     protected $fillable = [
         'news_article_id',
         'tai_khoan_id',
+        'parent_id',
         'author_name',
         'content',
-        'is_visible',
+        'status',
+        'is_admin',
     ];
 
     protected function casts(): array
@@ -20,7 +27,9 @@ class NewsComment extends Model
         return [
             'news_article_id' => 'integer',
             'tai_khoan_id' => 'integer',
-            'is_visible' => 'boolean',
+            'parent_id' => 'integer',
+            'status' => 'boolean',
+            'is_admin' => 'boolean',
         ];
     }
 
@@ -32,5 +41,18 @@ class NewsComment extends Model
     public function account(): BelongsTo
     {
         return $this->belongsTo(TaiKhoan::class, 'tai_khoan_id');
+    }
+
+    public function parent(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'parent_id');
+    }
+
+    public function replies(): HasMany
+    {
+        return $this->hasMany(self::class, 'parent_id')
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->with(['account', 'replies']);
     }
 }

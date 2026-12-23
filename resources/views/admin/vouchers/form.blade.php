@@ -1,4 +1,4 @@
-﻿@extends('layouts.admin')
+@extends('layouts.admin')
 
 @section('title', $formTitle)
 
@@ -441,7 +441,7 @@
     </div>
 @endsection
 
-@push('scripts')
+@section('scripts')
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             const typeSelect = document.getElementById('loai_giam');
@@ -472,6 +472,7 @@
 
                     maxDiscountGroup.style.display = 'none';
                     maxDiscountInput.disabled = true;
+                    maxDiscountInput.value = '';
                 }
             }
 
@@ -480,4 +481,4 @@
             updateDiscountFields();
         });
     </script>
-@endpush
+@endsection

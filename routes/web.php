@@ -9,6 +9,7 @@ use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\LoyaltyController as AdminLoyaltyController;
 use App\Http\Controllers\Admin\NewsArticleController;
 use App\Http\Controllers\Admin\NewsCategoryController;
+use App\Http\Controllers\Admin\NewsCommentController as AdminNewsCommentController;
 use App\Http\Controllers\Admin\OrderController;
 use App\Http\Controllers\Admin\ProductController;
 use App\Http\Controllers\Admin\PromotionController;
@@ -295,9 +296,23 @@ Route::get('/shop/{product}', [StorefrontController::class, 'show'])
     ->name('shop.products.show');
 Route::get('/tin-tuc', [NewsController::class, 'index'])->name('news.index');
 Route::get('/tin-tuc/{slug}', [NewsController::class, 'show'])->name('news.show');
-Route::post('/tin-tuc/{slug}/binh-luan', [NewsController::class, 'storeComment'])
-    ->middleware('throttle:20,1')
-    ->name('news.comments.store');
+Route::middleware('auth')->group(function (): void {
+    Route::post('/tin-tuc/{slug}/binh-luan', [NewsController::class, 'storeComment'])
+        ->middleware('throttle:20,1')
+        ->name('news.comments.store');
+    Route::post('/tin-tuc/{slug}/binh-luan/{comment}/tra-loi', [NewsController::class, 'replyComment'])
+        ->whereNumber('comment')
+        ->middleware('throttle:20,1')
+        ->name('news.comments.reply');
+    Route::patch('/tin-tuc/{slug}/binh-luan/{comment}', [NewsController::class, 'updateComment'])
+        ->whereNumber('comment')
+        ->middleware('throttle:20,1')
+        ->name('news.comments.update');
+    Route::delete('/tin-tuc/{slug}/binh-luan/{comment}', [NewsController::class, 'destroyComment'])
+        ->whereNumber('comment')
+        ->middleware('throttle:20,1')
+        ->name('news.comments.destroy');
+});
 Route::get('/khuyen-mai', [PromotionPageController::class, 'index'])->name('promotions.index');
 Route::post('/khuyen-mai/luu-ma/{voucher}', [PromotionPageController::class, 'saveVoucher'])
     ->whereNumber('voucher')
@@ -518,6 +533,19 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::put('/admin/reviews/{review}', [ReviewController::class, 'update'])
         ->whereNumber('review')
         ->name('admin.reviews.update');
+
+    Route::get('/admin/news-comments', [AdminNewsCommentController::class, 'index'])
+        ->name('admin.news-comments.index');
+    Route::patch('/admin/news-comments/{comment}/status', [AdminNewsCommentController::class, 'updateStatus'])
+        ->whereNumber('comment')
+        ->name('admin.news-comments.status');
+    Route::post('/admin/news-comments/{comment}/replies', [AdminNewsCommentController::class, 'reply'])
+        ->whereNumber('comment')
+        ->middleware('throttle:30,1')
+        ->name('admin.news-comments.reply');
+    Route::delete('/admin/news-comments/{comment}', [AdminNewsCommentController::class, 'destroy'])
+        ->whereNumber('comment')
+        ->name('admin.news-comments.destroy');
 
     Route::get('/admin/news/{article}/preview', [NewsArticleController::class, 'preview'])
         ->whereNumber('article')

@@ -131,13 +131,13 @@ class NewsArticleSeeder extends Seeder
                 'news_article_id' => $firstArticle->id,
                 'author_name' => 'Minh Thư',
                 'content' => 'Cẩm nang rất chi tiết, mình áp dụng chọn size cho bé mặc vừa đẹp luôn!',
-                'is_visible' => true,
+                'status' => NewsComment::STATUS_VISIBLE,
             ]);
             NewsComment::query()->create([
                 'news_article_id' => $firstArticle->id,
                 'author_name' => 'Quốc Huy',
                 'content' => 'Cảm ơn AOVU Shop đã chia sẻ mẹo chọn phom áo khoác mùa đông rất hữu ích.',
-                'is_visible' => true,
+                'status' => NewsComment::STATUS_VISIBLE,
             ]);
         }
     }

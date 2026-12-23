@@ -13,6 +13,12 @@
 .news-cat{display:inline-flex;align-items:center;padding:8px 15px;border:1px solid #e0e5ee;border-radius:999px;background:#fff;color:#303a4f;font-size:12px;font-weight:600;transition:.18s}
 .news-cat:hover{border-color:#17326e;color:#17326e}
 .news-cat.active{background:#164de0;border-color:#164de0;color:#fff}
+.news-filters{display:flex;align-items:center;gap:10px;margin:-8px 0 26px}
+.news-filter-search,.news-filter-sort{height:42px;padding:0 12px;border:1px solid #dfe5ef;border-radius:10px;background:#fff;color:#303a4f;font-size:13px}
+.news-filter-search{flex:1;min-width:220px}
+.news-filter-sort{min-width:150px}
+.news-filter-button{height:42px;padding:0 18px;border:0;border-radius:10px;background:#164de0;color:#fff;font-size:12px;font-weight:700;cursor:pointer}
+.news-filter-clear{font-size:12px;font-weight:600;color:#667085}
 .news-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
 .news-card{display:flex;flex-direction:column;background:#fff;border:1px solid #e8edf5;border-radius:16px;overflow:hidden;transition:transform .22s,box-shadow .22s}
 .news-card:hover{transform:translateY(-4px);box-shadow:0 16px 34px #1d355912}
@@ -32,7 +38,7 @@
 .news-empty{padding:52px 24px;text-align:center;border:1px dashed #d7dfec;border-radius:16px;background:#fff;color:#6c7689;font-size:14px}
 .news-pagination{margin-top:32px;display:flex;justify-content:center}
 @media(max-width:980px){.news-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:640px){.news-grid{grid-template-columns:1fr}}
+@media(max-width:640px){.news-grid{grid-template-columns:1fr}.news-filters{align-items:stretch;flex-direction:column}.news-filter-search{min-width:0}.news-filter-sort{width:100%}}
 </style>
 @endpush
 
@@ -40,13 +46,30 @@
 <div class="news-wrap">
     <div class="news-toolbar">
         <div class="news-cats">
-            <a href="{{ route('news.index') }}" class="news-cat {{ empty($selectedCategory) ? 'active' : '' }}">Tất cả chủ đề</a>
+            <a href="{{ route('news.index', ['q' => $searchQuery ?: null, 'sort' => $sortOrder]) }}" class="news-cat {{ empty($selectedCategory) ? 'active' : '' }}">Tất cả chủ đề</a>
             @foreach ($categories as $category)
-                <a href="{{ route('news.index', ['category' => $category->slug]) }}" class="news-cat {{ $selectedCategory === $category->slug ? 'active' : '' }}">{{ $category->name }}</a>
+                <a href="{{ route('news.index', ['category' => $category->slug, 'q' => $searchQuery ?: null, 'sort' => $sortOrder]) }}" class="news-cat {{ $selectedCategory === $category->slug ? 'active' : '' }}">{{ $category->name }}</a>
             @endforeach
         </div>
         <span style="font-size:12px;color:#7a8599">{{ $articles->total() }} bài viết</span>
     </div>
+
+    <form method="GET" action="{{ route('news.index') }}" class="news-filters">
+        @if ($selectedCategory)
+            <input type="hidden" name="category" value="{{ $selectedCategory }}">
+        @endif
+        <label for="news-search" class="sr-only">Tìm theo tiêu đề hoặc mô tả</label>
+        <input id="news-search" type="search" name="q" value="{{ $searchQuery }}" class="news-filter-search" placeholder="Tìm tiêu đề hoặc mô tả...">
+        <label for="news-sort" class="sr-only">Sắp xếp bài viết</label>
+        <select id="news-sort" name="sort" class="news-filter-sort">
+            <option value="newest" @selected($sortOrder === 'newest')>Mới nhất</option>
+            <option value="oldest" @selected($sortOrder === 'oldest')>Cũ nhất</option>
+        </select>
+        <button type="submit" class="news-filter-button">Lọc bài viết</button>
+        @if ($searchQuery !== '' || $selectedCategory || $sortOrder !== 'newest')
+            <a href="{{ route('news.index') }}" class="news-filter-clear">Xóa bộ lọc</a>
+        @endif
+    </form>
 
     @if ($articles->isEmpty())
         <div class="news-empty">Chưa có bài viết được xuất bản trong chủ đề này.</div>
@@ -55,7 +78,7 @@
             @foreach ($articles as $article)
                 <article class="news-card">
                     <a href="{{ route('news.show', $article->slug) }}" class="news-thumb">
-                        @if ($article->featured_image)
+                        @if ($article->featured_image && Storage::disk('public')->exists($article->featured_image))
                             <img src="{{ Storage::disk('public')->url($article->featured_image) }}" alt="{{ $article->title }}" loading="lazy">
                         @else
                             <div class="news-thumb-empty">AOVU JOURNAL</div>

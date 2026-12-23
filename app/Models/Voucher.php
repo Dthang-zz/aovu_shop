@@ -148,7 +148,35 @@ class Voucher extends Model
             0,
             ',',
             '.'
-        ).' VNĐ';
+        ).' đ';
+    }
+
+    public function formattedMaxDiscount(): ?string
+    {
+        if ($this->loai_giam !== self::TYPE_PERCENT || ! $this->giam_toi_da || (int) $this->giam_toi_da <= 0) {
+            return null;
+        }
+
+        return number_format((int) $this->giam_toi_da, 0, ',', '.').' đ';
+    }
+
+    public function calculateDiscount(int $subtotal): int
+    {
+        $subtotal = max(0, $subtotal);
+        if ($subtotal <= 0) {
+            return 0;
+        }
+
+        if ($this->loai_giam === self::TYPE_PERCENT) {
+            $discount = (int) round($subtotal * (float) $this->gia_tri_giam / 100);
+            if ($this->giam_toi_da !== null && (int) $this->giam_toi_da > 0) {
+                $discount = min($discount, (int) $this->giam_toi_da);
+            }
+
+            return min($subtotal, max(0, $discount));
+        }
+
+        return min($subtotal, max(0, (int) $this->gia_tri_giam));
     }
 
     public function getGiaTriFormatAttribute(): string

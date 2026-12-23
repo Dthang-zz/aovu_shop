@@ -4,13 +4,12 @@
 
 @section('content')
 @php
-$orderStatuses = [
-0 => ['Chờ xác nhận', 'warning'],
-1 => ['Đang xử lý', 'primary'],
-2 => ['Đang giao', 'info'],
-3 => ['Hoàn thành', 'success'],
-4 => ['Đã hủy', 'secondary'],
-];
+$statusLabels = \App\Models\Order::statuses();
+$statusBadges = \App\Models\Order::statusBadges();
+$orderStatuses = [];
+foreach ($statusLabels as $statusKey => $statusLabel) {
+    $orderStatuses[$statusKey] = [$statusLabel, $statusBadges[$statusKey] ?? 'secondary'];
+}
 $periodLabel = $period === 'custom'
     ? $periodStart->format('d/m/Y').' – '.$periodEnd->format('d/m/Y')
     : ($period === '12m' ? '12 tháng gần nhất' : ($period === '30d' ? '30 ngày gần nhất' : '7 ngày gần nhất'));
@@ -203,7 +202,7 @@ $periodLabel = $period === 'custom'
             <div class="info-box-content">
                 <span class="info-box-text">Đổi/trả chờ xử lý</span>
                 <span class="info-box-number">{{ number_format($pendingReturns) }} yêu cầu</span>
-                <a href="{{ route('admin.returns.index') }}" class="small">Xem danh sách <i class="fas fa-arrow-right ml-1"></i></a>
+                <a href="{{ route('admin.returns.index', ['status' => \App\Models\ReturnRequest::STATUS_PENDING]) }}" class="small">Xem danh sách <i class="fas fa-arrow-right ml-1"></i></a>
             </div>
         </div>
     </section>

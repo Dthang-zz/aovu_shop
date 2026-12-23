@@ -769,7 +769,9 @@
                             $artImg = !empty($article->featured_image)
                                 ? (\Illuminate\Support\Str::startsWith($article->featured_image, ['http://', 'https://'])
                                     ? $article->featured_image
-                                    : \Illuminate\Support\Facades\Storage::disk('public')->url($article->featured_image))
+                                    : (\Illuminate\Support\Facades\Storage::disk('public')->exists($article->featured_image)
+                                        ? \Illuminate\Support\Facades\Storage::disk('public')->url($article->featured_image)
+                                        : null))
                                 : null;
                         @endphp
                         <article style="display:flex;flex-direction:column;background:#fff;border:1px solid #e5eaf3;border-radius:14px;overflow:hidden">

@@ -418,6 +418,13 @@
                                 <p>Bài viết & tin tức</p>
                             </a>
                         </li>
+                        <li class="nav-item">
+                            <a href="{{ route('admin.news-comments.index') }}"
+                                class="nav-link {{ request()->routeIs('admin.news-comments.*') ? 'active' : '' }}">
+                                <i class="nav-icon far fa-comments"></i>
+                                <p>Bình luận bài viết</p>
+                            </a>
+                        </li>
                         <li class="nav-header">HỆ THỐNG</li>
                         <li class="nav-item">
                             <a href="{{ route('admin.contacts.index') }}"

@@ -55,7 +55,7 @@ class AccountOrderController extends Controller
             ->map(fn ($rows): int => (int) $rows->sum('so_luong'))
             ->all();
 
-        $canRequestReturn = (int) $detail['order']->trang_thai === Order::STATUS_COMPLETED
+        $canRequestReturn = in_array((int) $detail['order']->trang_thai, [Order::STATUS_COMPLETED, Order::STATUS_PARTIAL_RETURN], true)
             && Schema::hasTable('yeu_cau_doi_tras');
 
         $returnableItems = $canRequestReturn
@@ -88,7 +88,7 @@ class AccountOrderController extends Controller
         $detail = $orderService->getOrderDetailForAccount($order, $accountId);
         $orderRecord = $detail['order'];
 
-        if ((int) $orderRecord->trang_thai !== Order::STATUS_COMPLETED) {
+        if (! in_array((int) $orderRecord->trang_thai, [Order::STATUS_COMPLETED, Order::STATUS_PARTIAL_RETURN], true)) {
             return redirect()
                 ->route('account.orders.show', $order)
                 ->with('error', 'Chỉ có thể gửi yêu cầu đổi/trả cho đơn hàng đã hoàn thành.');

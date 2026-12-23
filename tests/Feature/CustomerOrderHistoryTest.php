@@ -736,4 +736,38 @@ class CustomerOrderHistoryTest extends TestCase
             'trang_thai' => Order::STATUS_PENDING,
         ], $attributes));
     }
+
+    public function test_returns_tab_counts_and_renders_partial_and_full_return_banners_without_cancelled_text(): void
+    {
+        $customer = $this->createCustomer('returns-ui@example.test', 'Trần Đổi Trả');
+
+        $this->createOrder([
+            'ma_don_hang' => 'AO-RET-PARTIAL',
+            'tai_khoan_id' => $customer->id,
+            'trang_thai' => Order::STATUS_PARTIAL_RETURN,
+            'trang_thai_thanh_toan' => Order::PAYMENT_PAID,
+        ]);
+
+        $this->createOrder([
+            'ma_don_hang' => 'AO-RET-FULL',
+            'tai_khoan_id' => $customer->id,
+            'trang_thai' => Order::STATUS_RETURNED,
+            'trang_thai_thanh_toan' => Order::PAYMENT_REFUNDED,
+        ]);
+
+        $response = $this->actingAs($customer)
+            ->get(route('account.orders.index', ['status' => 'returns']))
+            ->assertOk()
+            ->assertViewHas('tabCounts', fn (array $counts): bool => ($counts['returns'] ?? null) === 2)
+            ->assertSee('AO-RET-PARTIAL')
+            ->assertSee('AO-RET-FULL')
+            ->assertSee('Đơn hàng đã được hoàn trả một phần.')
+            ->assertSee('Đơn hàng đã được trả hàng và hoàn tiền.')
+            ->assertDontSee('Đơn hàng này đã bị hủy.');
+
+        $this->assertMatchesRegularExpression(
+            '/<span>Đổi \/ Trả<\/span>\s*<span class="order-filter-count">2<\/span>/',
+            $response->getContent()
+        );
+    }
 }
