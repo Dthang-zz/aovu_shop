@@ -3,10 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\WalletTransaction;
+use App\Services\SePayService;
 use App\Services\WalletService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class WalletController extends Controller
@@ -20,6 +22,10 @@ class WalletController extends Controller
             ->where('wallet_id', $wallet->id)
             ->orderByDesc('id')
             ->paginate(12);
+
+        $pendingTopups = DB::table('sepay_payment_intents')
+            ->where('tai_khoan_id', $accountId)->where('purpose', 'wallet_topup')->where('status', 'pending')
+            ->orderByDesc('id')->limit(5)->get();
 
         $stats = [
             'total_topup' => (int) WalletTransaction::query()
@@ -39,35 +45,25 @@ class WalletController extends Controller
         return view('client.wallet', [
             'wallet' => $wallet,
             'transactions' => $transactions,
+            'pendingTopups' => $pendingTopups,
             'stats' => $stats,
         ]);
     }
 
-    public function topup(Request $request, WalletService $walletService): RedirectResponse
+    public function topup(Request $request, SePayService $sePay): RedirectResponse
     {
         $validated = $request->validate([
             'amount' => ['required', 'integer', 'min:10000', 'max:50000000'],
-            'channel' => ['nullable', 'string', 'in:bank_qr,sandbox'],
+            'channel' => ['nullable', 'string', 'in:bank_qr,sepay,sandbox'],
         ], [
             'amount.required' => 'Vui lòng nhập số tiền cần nạp.',
             'amount.min' => 'Số tiền nạp tối thiểu là 10.000₫.',
             'amount.max' => 'Số tiền nạp tối đa mỗi lần là 50.000.000₫.',
         ]);
 
-        $channel = ($validated['channel'] ?? 'bank_qr') === 'bank_qr'
-            ? 'Chuyển khoản VietQR MB Bank'
-            : 'Nạp nhanh Ví AOVU';
+        $intent = $sePay->createIntent((int) Auth::id(), (int) $validated['amount'], 'wallet_topup');
 
-        $tx = $walletService->credit(
-            accountId: (int) Auth::id(),
-            amount: (int) $validated['amount'],
-            type: WalletTransaction::TYPE_TOPUP,
-            description: 'Nạp tiền vào Ví AOVU ('.$channel.')'
-        );
-
-        return redirect()
-            ->route('wallet.index')
-            ->with('success', 'Đã nạp thành công '.number_format($tx->amount, 0, ',', '.').'₫ vào Ví AOVU. Mã GD: '.$tx->reference_code);
+        return redirect()->route('sepay.payment', ['reference' => $intent->reference_code]);
     }
 
     public function updatePin(Request $request, WalletService $walletService): RedirectResponse

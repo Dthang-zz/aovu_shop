@@ -50,11 +50,22 @@ return [
         'service_type_id' => (int) env('GHN_SERVICE_TYPE_ID', 2),
         'from_district_id' => env('GHN_FROM_DISTRICT_ID'),
         'from_ward_code' => env('GHN_FROM_WARD_CODE'),
+        'from_ward_id_v2' => env('GHN_FROM_WARD_ID_V2'),
+        'from_address_v2' => env('GHN_FROM_ADDRESS_V2'),
         'default_weight' => (int) env('GHN_DEFAULT_WEIGHT', 500),
         'default_length' => (int) env('GHN_DEFAULT_LENGTH', 25),
         'default_width' => (int) env('GHN_DEFAULT_WIDTH', 20),
         'default_height' => (int) env('GHN_DEFAULT_HEIGHT', 10),
-        'timeout' => (int) env('GHN_TIMEOUT', 4),
+        'timeout' => (int) env('GHN_TIMEOUT', 10),
+    ],
+
+    'sepay' => [
+        'api_key' => env('SEPAY_API_KEY', env('SEPAY_API_TOKEN')),
+        'webhook_secret' => env('SEPAY_WEBHOOK_SECRET'),
+        'bank_bin' => env('SEPAY_BANK_BIN', env('AOVU_BANK_BIN')),
+        'bank_account' => env('SEPAY_BANK_ACCOUNT', env('AOVU_BANK_ACCOUNT')),
+        'bank_account_name' => env('SEPAY_BANK_ACCOUNT_NAME', env('AOVU_BANK_ACCOUNT_NAME')),
+        'webhook_url' => env('SEPAY_WEBHOOK_URL'),
     ],
 
     'vnpay' => [

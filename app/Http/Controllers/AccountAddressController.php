@@ -22,7 +22,7 @@ class AccountAddressController extends Controller
             'account' => auth()->user(),
             'addresses' => $addresses,
             'ghnConfigured' => $ghnShipping->isConfigured(),
-            'ghnProvinces' => $ghnShipping->isConfigured() ? $ghnShipping->getProvinces() : [],
+            'ghnProvinces' => $ghnShipping->getProvincesNew(),
         ]);
     }
 
@@ -123,7 +123,8 @@ class AccountAddressController extends Controller
             'tinh_thanh' => ['nullable', 'string', 'max:100'],
             'quan_huyen' => ['nullable', 'string', 'max:100'],
             'phuong_xa' => ['nullable', 'string', 'max:100'],
-            'to_province_id' => ['nullable', 'integer', 'min:1'],
+            'to_province_id' => [(app(GhnShippingService::class)->isConfigured() && app(GhnShippingService::class)->getProvincesNew() !== []) ? 'required' : 'nullable', 'integer', 'min:1'],
+            'to_ward_id_v2' => [(app(GhnShippingService::class)->isConfigured() && app(GhnShippingService::class)->getProvincesNew() !== []) ? 'required' : 'nullable', 'integer', 'min:1'],
             'to_district_id' => ['nullable', 'integer', 'min:1'],
             'to_ward_code' => ['nullable', 'string', 'max:30'],
             'is_default' => ['nullable', 'boolean'],
@@ -156,6 +157,7 @@ class AccountAddressController extends Controller
             'to_province_id' => $address->to_province_id,
             'to_district_id' => $address->to_district_id,
             'to_ward_code' => $address->to_ward_code,
+            'to_ward_id_v2' => $address->to_ward_id_v2,
             'is_default' => $address->isDefaultAddress(),
         ];
     }

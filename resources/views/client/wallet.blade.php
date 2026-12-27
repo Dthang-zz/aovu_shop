@@ -55,7 +55,7 @@
             {{-- Form nạp tiền --}}
             <div style="padding:24px;border-radius:18px;background:#fff;border:1px solid #e6ebf4;">
                 <h2 style="margin:0 0 6px;font-size:19px;color:#0f172a;">Nạp tiền vào Ví AOVU</h2>
-                <p style="margin:0 0 16px;font-size:13px;color:#64748b;">Chọn mệnh giá hoặc nhập số tiền cần nạp (từ 10.000₫ đến 50.000.000₫).</p>
+                <p style="margin:0 0 16px;font-size:13px;color:#64748b;">Chọn số tiền cần nạp. Bạn sẽ được chuyển sang trang QR SePay và ví chỉ tăng số dư sau khi ngân hàng xác nhận.</p>
 
                 <form method="POST" action="{{ route('wallet.topup') }}">
                     @csrf
@@ -76,24 +76,14 @@
                             style="width:100%;height:44px;padding:0 14px;border:1px solid #cbd5e1;border-radius:10px;font-size:15px;">
                     </div>
 
-                    <div style="margin-bottom:16px;padding:12px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
-                        @php $qrPath = config('aovu_payment.bank_transfer.qr_image'); @endphp
-                        @if ($qrPath)
-                            <img src="{{ asset(ltrim((string) $qrPath, '/')) }}" alt="Mã VietQR nạp Ví AOVU"
-                                style="width:92px;height:auto;border-radius:8px;border:1px solid #dbeafe;background:#fff;">
-                        @endif
-                        <div style="font-size:12px;color:#475569;line-height:1.6;">
-                            <div><strong>Ngân hàng:</strong> {{ config('aovu_payment.bank_transfer.bank_name', 'MB Bank') }}</div>
-                            <div><strong>Chủ TK:</strong> {{ config('aovu_payment.bank_transfer.account_name', 'NGUYEN DUC THANH') }}</div>
-                            <div><strong>Số TK:</strong> {{ config('aovu_payment.bank_transfer.account_number', '0975204582') }}</div>
-                            <div><strong>Nội dung:</strong> NAPVI {{ auth()->id() }}</div>
-                        </div>
+                    <div style="margin-bottom:16px;padding:12px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px;color:#475569;line-height:1.6;">
+                        <strong>Nạp tiền tự động qua SePay</strong><br>Hệ thống tạo mã chuyển khoản riêng cho mỗi lần nạp. Vui lòng chuyển đúng số tiền và nội dung hiển thị trên trang QR để ví được cộng tự động.
                     </div>
 
-                    <input type="hidden" name="channel" value="bank_qr">
+                    <input type="hidden" name="channel" value="sepay">
                     <button type="submit"
                         style="width:100%;height:46px;border:0;border-radius:12px;background:#1150ef;color:#fff;font-size:14px;font-weight:700;">
-                        Xác nhận nạp tiền vào Ví
+                        Tạo mã QR nạp Ví AOVU
                     </button>
                 </form>
             </div>
@@ -135,6 +125,18 @@
             </div>
         </div>
 
+        @if (($pendingTopups ?? collect())->isNotEmpty())
+            <div style="padding:18px 22px;border-radius:16px;background:#fffaf0;border:1px solid #fed7aa;margin-bottom:22px;">
+                <strong style="color:#9a3412;display:block;margin-bottom:10px;">Các yêu cầu nạp ví đang chờ thanh toán</strong>
+                @foreach ($pendingTopups as $pending)
+                    <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;padding:8px 0;border-top:1px solid #ffedd5;flex-wrap:wrap;">
+                        <span>{{ number_format((int)$pending->amount,0,',','.') }}₫ · <code>{{ $pending->reference_code }}</code></span>
+                        <a href="{{ route('sepay.payment', ['reference' => $pending->reference_code]) }}" style="color:#164de0;font-weight:700;">Tiếp tục thanh toán →</a>
+                    </div>
+                @endforeach
+            </div>
+        @endif
+
         {{-- Lịch sử giao dịch ví --}}
         <div style="padding:24px;border-radius:18px;background:#fff;border:1px solid #e6ebf4;">
             <h2 style="margin:0 0 16px;font-size:19px;color:#0f172a;">Lịch sử giao dịch Ví</h2>
@@ -151,7 +153,7 @@
                                 <th style="padding:10px 12px;">Loại</th>
                                 <th style="padding:10px 12px;">Nội dung</th>
                                 <th style="padding:10px 12px;text-align:right;">Số tiền</th>
-                                <th style="padding:10px 12px;text-align:right;">Số dư sau GD</th>
+                                <th style="padding:10px 12px;text-align:right;">Số dư tại thời điểm giao dịch</th>
                             </tr>
                         </thead>
                         <tbody>

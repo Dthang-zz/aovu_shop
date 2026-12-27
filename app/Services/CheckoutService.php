@@ -227,6 +227,8 @@ class CheckoutService
         $shippingDestination = [
             'to_district_id' => $customer['to_district_id'] ?? null,
             'to_ward_code' => $customer['to_ward_code'] ?? null,
+            'to_ward_id_v2' => $customer['to_ward_id_v2'] ?? null,
+            'to_address_v2' => trim((string) ($customer['dia_chi_nguoi_nhan'] ?? '').', '.(string) ($customer['phuong_xa'] ?? '').', '.(string) ($customer['tinh_thanh'] ?? '')),
         ];
 
         // Tính trước cước GHN ngoài transaction để không giữ lock DB trong lúc chờ HTTP API.
@@ -295,7 +297,7 @@ class CheckoutService
                 'ten_nguoi_nhan' => $customer['ten_nguoi_nhan'],
                 'email_nguoi_nhan' => $customer['email_nguoi_nhan'],
                 'sdt_nguoi_nhan' => $customer['sdt_nguoi_nhan'],
-                'dia_chi_nguoi_nhan' => $customer['dia_chi_nguoi_nhan'],
+                'dia_chi_nguoi_nhan' => mb_substr(trim((string) $customer['dia_chi_nguoi_nhan'].', '.(string) ($customer['phuong_xa'] ?? '').', '.(string) ($customer['tinh_thanh'] ?? '')), 0, 255),
 
                 'ghi_chu' => $customer['ghi_chu'] ?? null,
 
@@ -317,6 +319,12 @@ class CheckoutService
 
                 'trang_thai' => Order::STATUS_PENDING,
             ];
+
+            foreach (['tinh_thanh' => $customer['tinh_thanh'] ?? null, 'phuong_xa' => $customer['phuong_xa'] ?? null, 'dia_chi_chi_tiet' => $customer['dia_chi_nguoi_nhan'] ?? null, 'to_province_id' => $customer['to_province_id'] ?? null, 'to_ward_id_v2' => $customer['to_ward_id_v2'] ?? null] as $column => $value) {
+                if (Schema::hasColumn('don_hangs', $column)) {
+                    $orderData[$column] = $value;
+                }
+            }
 
             // Lưu thêm các cột khuyến mãi nếu database có.
             if (
@@ -467,6 +475,7 @@ class CheckoutService
                         'to_province_id' => $customer['to_province_id'] ?? null,
                         'to_district_id' => $customer['to_district_id'] ?? null,
                         'to_ward_code' => $customer['to_ward_code'] ?? null,
+                        'to_ward_id_v2' => $customer['to_ward_id_v2'] ?? null,
                         'is_default' => (bool) ($customer['save_address_default'] ?? $customer['is_default'] ?? false),
                     ]);
                 }
@@ -710,7 +719,10 @@ class CheckoutService
         $toDistrictId = filter_var($shippingDestination['to_district_id'] ?? null, FILTER_VALIDATE_INT);
         $toWardCode = trim((string) ($shippingDestination['to_ward_code'] ?? ''));
 
-        if ($toDistrictId === false || $toDistrictId < 1 || $toWardCode === '' || ! $this->ghnShipping()->isConfigured()) {
+        $wardIdV2 = filter_var($shippingDestination['to_ward_id_v2'] ?? null, FILTER_VALIDATE_INT);
+        $addressV2 = trim((string) ($shippingDestination['to_address_v2'] ?? ''));
+        $newAddress = $wardIdV2 !== false && $wardIdV2 > 0 && $addressV2 !== '';
+        if ((! $newAddress && ($toDistrictId === false || $toDistrictId < 1 || $toWardCode === '')) || ! $this->ghnShipping()->isConfigured()) {
             return null;
         }
 

@@ -107,6 +107,7 @@
                         <th>Nội dung</th>
                         <th>Mã Voucher / Mã nhận quà</th>
                         <th>Biến động</th>
+                        <th>Số dư điểm sau giao dịch</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -127,6 +128,7 @@
                             <td style="font-weight:700;color:{{ $item->diem_thay_doi >= 0 ? '#187747' : '#b42332' }}">
                                 {{ $item->diem_thay_doi >= 0 ? '+' : '' }}{{ number_format($item->diem_thay_doi) }} điểm
                             </td>
+                            <td style="font-weight:700;color:#172033">{{ number_format((int)($item->diem_sau_giao_dich ?? 0)) }} điểm</td>
                         </tr>
                     @endforeach
                 </tbody>

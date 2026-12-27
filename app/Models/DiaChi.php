@@ -23,6 +23,7 @@ class DiaChi extends Model
         'to_province_id',
         'to_district_id',
         'to_ward_code',
+        'to_ward_id_v2',
         'is_default',
         'mac_dinh',
     ];
@@ -35,6 +36,7 @@ class DiaChi extends Model
             'tai_khoan_id' => 'integer',
             'to_province_id' => 'integer',
             'to_district_id' => 'integer',
+            'to_ward_id_v2' => 'integer',
         ];
     }
 
@@ -73,7 +75,6 @@ class DiaChi extends Model
         $parts = array_filter([
             $this->dia_chi_chi_tiet,
             $this->phuong_xa,
-            $this->quan_huyen,
             $this->tinh_thanh,
         ], fn ($part): bool => is_string($part) && trim($part) !== '');
 

@@ -18,7 +18,7 @@ class AddressBookService
     public function listForAccount(int $accountId): EloquentCollection
     {
         if (! Schema::hasTable('dia_chis')) {
-            return new EloquentCollection();
+            return new EloquentCollection;
         }
 
         $query = DiaChi::query()->where('tai_khoan_id', $accountId);
@@ -240,6 +240,7 @@ class AddressBookService
         $provinceId = filter_var($data['to_province_id'] ?? null, FILTER_VALIDATE_INT);
         $districtId = filter_var($data['to_district_id'] ?? null, FILTER_VALIDATE_INT);
         $wardCode = trim((string) ($data['to_ward_code'] ?? ''));
+        $wardIdV2 = filter_var($data['to_ward_id_v2'] ?? null, FILTER_VALIDATE_INT);
 
         $detail = trim((string) ($data['dia_chi_chi_tiet'] ?? ''));
         if ($detail === '' && isset($data['dia_chi_nguoi_nhan'])) {
@@ -262,6 +263,7 @@ class AddressBookService
             'to_province_id' => ($provinceId !== false && $provinceId > 0) ? (int) $provinceId : null,
             'to_district_id' => ($districtId !== false && $districtId > 0) ? (int) $districtId : null,
             'to_ward_code' => $wardCode !== '' ? $wardCode : null,
+            'to_ward_id_v2' => ($wardIdV2 !== false && $wardIdV2 > 0) ? (int) $wardIdV2 : null,
         ];
     }
 

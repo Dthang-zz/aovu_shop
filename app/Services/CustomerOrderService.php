@@ -1052,18 +1052,22 @@ class CustomerOrderService
             return;
         }
 
-        DB::table('tai_khoans')
-            ->where('id', $accountId)
-            ->increment('diem_tich_luy', $points);
+        DB::table('tai_khoans')->where('id', $accountId)->increment('diem_tich_luy', $points);
+        $pointsAfter = (int) DB::table('tai_khoans')->where('id', $accountId)->value('diem_tich_luy');
 
-        DB::table('doi_diem_lich_sus')->insert([
+        $historyData = [
             'tai_khoan_id' => $accountId,
             'diem_thay_doi' => $points,
+            'diem_sau_giao_dich' => $pointsAfter,
             'loai' => 'earn',
             'mo_ta' => 'Tích điểm từ đơn hàng '.$order->ma_don_hang,
             'don_hang_id' => $order->id,
             'created_at' => now(),
             'updated_at' => now(),
-        ]);
+        ];
+        if (! Schema::hasColumn('doi_diem_lich_sus', 'diem_sau_giao_dich')) {
+            unset($historyData['diem_sau_giao_dich']);
+        }
+        DB::table('doi_diem_lich_sus')->insert($historyData);
     }
 }

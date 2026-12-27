@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -62,8 +63,11 @@ class GhnShippingService
 
         $toDistrictId = filter_var($destination['to_district_id'] ?? null, FILTER_VALIDATE_INT);
         $toWardCode = trim((string) ($destination['to_ward_code'] ?? ''));
+        $toWardIdV2 = filter_var($destination['to_ward_id_v2'] ?? null, FILTER_VALIDATE_INT);
+        $toAddressV2 = trim((string) ($destination['to_address_v2'] ?? ''));
+        $isNewAddress = $toWardIdV2 !== false && $toWardIdV2 > 0 && $toAddressV2 !== '';
 
-        if ($toDistrictId === false || $toDistrictId < 1 || $toWardCode === '') {
+        if (! $isNewAddress && ($toDistrictId === false || $toDistrictId < 1 || $toWardCode === '')) {
             return $this->fallbackResult(
                 'fallback_no_address',
                 $subtotal,
@@ -95,6 +99,12 @@ class GhnShippingService
             'height' => $height,
             'insurance_value' => min(5_000_000, max(0, $subtotal)),
         ];
+        if ($isNewAddress) {
+            unset($payload['to_district_id'], $payload['to_ward_code']);
+            $payload['is_new_to_address'] = true;
+            $payload['to_ward_id_v2'] = (int) $toWardIdV2;
+            $payload['to_address_v2'] = $toAddressV2;
+        }
 
         $fromDistrictId = filter_var(config('services.ghn.from_district_id'), FILTER_VALIDATE_INT);
         if ($fromDistrictId !== false && $fromDistrictId > 0) {
@@ -104,6 +114,15 @@ class GhnShippingService
         $fromWardCode = trim((string) config('services.ghn.from_ward_code', ''));
         if ($fromWardCode !== '') {
             $payload['from_ward_code'] = $fromWardCode;
+        }
+
+        $fromWardIdV2 = filter_var(config('services.ghn.from_ward_id_v2'), FILTER_VALIDATE_INT);
+        $fromAddressV2 = trim((string) config('services.ghn.from_address_v2', ''));
+        if ($fromWardIdV2 !== false && $fromWardIdV2 > 0 && $fromAddressV2 !== '') {
+            unset($payload['from_district_id'], $payload['from_ward_code']);
+            $payload['is_new_from_address'] = true;
+            $payload['from_ward_id_v2'] = (int) $fromWardIdV2;
+            $payload['from_address_v2'] = $fromAddressV2;
         }
 
         try {
@@ -308,6 +327,133 @@ class GhnShippingService
     /**
      * @return array<int, array{id: int, name: string}>
      */
+    /** Danh mục tỉnh/thành theo mô hình hành chính 2 cấp của GHN. */
+    public function getProvincesNew(): array
+    {
+        if (! $this->isConfigured()) {
+            return [];
+        }
+
+        $cacheKey = 'ghn.master.provinces.v2';
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        try {
+            $response = Http::timeout($this->timeoutSeconds())
+                ->connectTimeout(min(5, $this->timeoutSeconds()))
+                ->acceptJson()
+                ->withHeaders([
+                    'Token' => (string) config('services.ghn.token'),
+                    'ShopId' => (string) config('services.ghn.shop_id'),
+                ])
+                ->get($this->baseUrl().'/v3/master-data/province/all', [
+                    'offset' => 0,
+                    'limit' => 200,
+                ]);
+
+            $data = $response->json('data');
+            if (! $response->successful() || (int) $response->json('code', 0) !== 200 || ! is_array($data)) {
+                Log::warning('GHN province catalogue unavailable.', [
+                    'http_status' => $response->status(),
+                    'code' => $response->json('code'),
+                    'message' => $response->json('message'),
+                ]);
+
+                return [];
+            }
+
+            $items = collect($data)
+                ->filter(fn ($row): bool => is_array($row)
+                    && isset($row['_id'], $row['name'])
+                    && (int) ($row['status'] ?? 1) === 1)
+                ->map(fn (array $row): array => [
+                    'id' => (int) $row['_id'],
+                    'name' => trim((string) $row['name']),
+                ])
+                ->filter(fn (array $row): bool => $row['id'] > 0 && $row['name'] !== '')
+                ->values()
+                ->all();
+
+            if ($items !== []) {
+                Cache::put($cacheKey, $items, now()->addHours(12));
+            }
+
+            return $items;
+        } catch (Throwable $exception) {
+            Log::warning('GHN province catalogue request failed.', ['error' => $exception->getMessage()]);
+
+            return [];
+        }
+    }
+
+    /** Danh mục phường/xã theo tỉnh/thành, mô hình hành chính 2 cấp. */
+    public function getWardsNew(int $provinceId): array
+    {
+        if (! $this->isConfigured() || $provinceId < 1) {
+            return [];
+        }
+
+        $cacheKey = 'ghn.master.wards.'.$provinceId;
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        try {
+            $response = Http::timeout($this->timeoutSeconds())
+                ->connectTimeout(min(5, $this->timeoutSeconds()))
+                ->acceptJson()
+                ->withHeaders([
+                    'Token' => (string) config('services.ghn.token'),
+                    'ShopId' => (string) config('services.ghn.shop_id'),
+                ])
+                ->get($this->baseUrl().'/v3/master-data/ward/all-by-province-id', [
+                    'province_id' => $provinceId,
+                    'offset' => 0,
+                    'limit' => 200,
+                ]);
+
+            $data = $response->json('data');
+            if (! $response->successful() || (int) $response->json('code', 0) !== 200 || ! is_array($data)) {
+                Log::warning('GHN ward catalogue unavailable.', [
+                    'province_id' => $provinceId,
+                    'http_status' => $response->status(),
+                    'code' => $response->json('code'),
+                    'message' => $response->json('message'),
+                ]);
+
+                return [];
+            }
+
+            $items = collect($data)
+                ->filter(fn ($row): bool => is_array($row)
+                    && isset($row['_id'], $row['name'])
+                    && (int) ($row['status'] ?? 1) === 1)
+                ->map(fn (array $row): array => [
+                    'id' => (int) $row['_id'],
+                    'name' => trim((string) $row['name']),
+                ])
+                ->filter(fn (array $row): bool => $row['id'] > 0 && $row['name'] !== '')
+                ->values()
+                ->all();
+
+            if ($items !== []) {
+                Cache::put($cacheKey, $items, now()->addHours(12));
+            }
+
+            return $items;
+        } catch (Throwable $exception) {
+            Log::warning('GHN ward catalogue request failed.', [
+                'province_id' => $provinceId,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return [];
+        }
+    }
+
     private function fallbackProvinces(): array
     {
         return [

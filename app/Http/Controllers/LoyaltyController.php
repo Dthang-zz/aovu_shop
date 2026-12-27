@@ -130,6 +130,7 @@ class LoyaltyController extends Controller
             LoyaltyHistory::create([
                 'tai_khoan_id' => $account->id,
                 'diem_thay_doi' => -$reward->diem_can,
+                'diem_sau_giao_dich' => $currentPoints - $reward->diem_can,
                 'loai' => LoyaltyHistory::TYPE_REDEEM,
                 'mo_ta' => $historyDescription,
                 'phan_qua_id' => $reward->id,

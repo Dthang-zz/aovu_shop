@@ -28,6 +28,8 @@ use App\Http\Controllers\LoyaltyController;
 use App\Http\Controllers\NewsController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PromotionPageController;
+use App\Http\Controllers\SePayPaymentController;
+use App\Http\Controllers\SePayWebhookController;
 use App\Http\Controllers\StorefrontController;
 use App\Http\Controllers\SupportChatController;
 use App\Http\Controllers\WalletController;
@@ -48,6 +50,12 @@ Route::middleware('guest')->group(function () {
     Route::get('/register', [AuthController::class, 'registerForm'])->name('register');
     Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:5,1')->name('register.store');
 });
+Route::post('/webhooks/sepay', SePayWebhookController::class)->name('sepay.webhook');
+Route::middleware('auth')->group(function () {
+    Route::get('/sepay/payment/{reference}', [SePayPaymentController::class, 'show'])->name('sepay.payment');
+    Route::get('/sepay/payment/{reference}/status', [SePayPaymentController::class, 'status'])->name('sepay.status');
+});
+
 Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth')->name('logout');
 Route::middleware('auth')->group(function () {
     Route::get('/account', [AuthController::class, 'profile'])->name('account.profile');

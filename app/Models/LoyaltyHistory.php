@@ -16,6 +16,7 @@ class LoyaltyHistory extends Model
     protected $fillable = [
         'tai_khoan_id',
         'diem_thay_doi',
+        'diem_sau_giao_dich',
         'loai',
         'mo_ta',
         'don_hang_id',
@@ -28,6 +29,7 @@ class LoyaltyHistory extends Model
         return [
             'tai_khoan_id' => 'integer',
             'diem_thay_doi' => 'integer',
+            'diem_sau_giao_dich' => 'integer',
             'don_hang_id' => 'integer',
             'phan_qua_id' => 'integer',
         ];
