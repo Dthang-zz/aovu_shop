@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\TaiKhoan;
 use App\Models\Voucher;
+use DateTimeImmutable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -518,6 +519,63 @@ class CheckoutService
     }
 
     /**
+     * Tạo lượt thanh toán VNPay riêng cho mỗi lần chuyển hướng sang cổng.
+     */
+    public function createVnPayPaymentUrl(
+        string $orderCode,
+        int $amountVnd,
+        string $ipAddress,
+        VnPayService $vnPayService
+    ): string {
+        return DB::transaction(function () use ($orderCode, $amountVnd, $ipAddress, $vnPayService): string {
+            $order = DB::table('don_hangs')
+                ->where('ma_don_hang', $orderCode)
+                ->lockForUpdate()
+                ->first();
+
+            if (
+                $order === null
+                || (int) $order->trang_thai !== Order::STATUS_PENDING
+                || (int) $order->trang_thai_thanh_toan !== Order::PAYMENT_UNPAID
+                || ! $this->isVnPayOrder($order)
+                || (int) round((float) $order->tong_tien) !== $amountVnd
+            ) {
+                throw ValidationException::withMessages([
+                    'phuong_thuc_thanh_toan_id' => 'Đơn hàng không đủ điều kiện thanh toán qua VNPay.',
+                ]);
+            }
+
+            if (! $vnPayService->isConfigured()) {
+                throw ValidationException::withMessages([
+                    'phuong_thuc_thanh_toan_id' => 'VNPay chưa được cấu hình đầy đủ.',
+                ]);
+            }
+
+            $transactionReference = Str::upper(Str::random(32));
+            $paymentUrl = $vnPayService->createPaymentUrl(
+                $orderCode,
+                $amountVnd,
+                $ipAddress,
+                'Thanh toan don hang '.$orderCode,
+                null,
+                $transactionReference
+            );
+
+            DB::table('payment_transactions')->insert([
+                'don_hang_id' => $order->id,
+                'ma_don_hang' => $order->ma_don_hang,
+                'vnp_txn_ref' => $transactionReference,
+                'amount' => $amountVnd,
+                'status' => 'pending',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            return $paymentUrl;
+        });
+    }
+
+    /**
      * Xác thực phản hồi VNPay (Return URL / IPN) và cập nhật trạng thái thanh toán nguyên tử.
      *
      * @param  array<string, mixed>  $query
@@ -535,17 +593,30 @@ class CheckoutService
             ];
         }
 
-        if ($verified['order_code'] === '') {
+        if ($verified['transaction_reference'] === '') {
             return [
-                'status' => 'order_not_found',
+                'status' => 'transaction_not_found',
                 'rsp_code' => '01',
-                'message' => 'Không tìm thấy mã đơn hàng trong phản hồi VNPay.',
+                'message' => 'Không tìm thấy mã giao dịch trong phản hồi VNPay.',
             ];
         }
 
-        return DB::transaction(function () use ($verified): array {
+        return DB::transaction(function () use ($verified, $query): array {
+            $paymentTransaction = DB::table('payment_transactions')
+                ->where('vnp_txn_ref', $verified['transaction_reference'])
+                ->lockForUpdate()
+                ->first();
+
+            if ($paymentTransaction === null) {
+                return [
+                    'status' => 'transaction_not_found',
+                    'rsp_code' => '01',
+                    'message' => 'Không tìm thấy lượt thanh toán VNPay tương ứng.',
+                ];
+            }
+
             $order = DB::table('don_hangs')
-                ->where('ma_don_hang', $verified['order_code'])
+                ->where('id', $paymentTransaction->don_hang_id)
                 ->lockForUpdate()
                 ->first();
 
@@ -557,13 +628,68 @@ class CheckoutService
                 ];
             }
 
+            if (
+                (string) $order->ma_don_hang !== (string) $paymentTransaction->ma_don_hang
+                || ! $this->isVnPayOrder($order)
+            ) {
+                return [
+                    'status' => 'invalid_payment_method',
+                    'rsp_code' => '04',
+                    'message' => 'Lượt thanh toán không thuộc đơn hàng VNPay hợp lệ.',
+                ];
+            }
+
             $expectedAmount = (int) round((float) $order->tong_tien);
-            if ($verified['amount'] === null || $verified['amount'] !== $expectedAmount) {
+            $receivedAmount = $verified['amount'];
+            $amountMatches = $receivedAmount !== null
+                && $receivedAmount === $expectedAmount
+                && (int) $paymentTransaction->amount === $expectedAmount;
+            $transactionStatus = $verified['is_success'] && $amountMatches ? 'success' : 'failed';
+
+            DB::table('payment_transactions')
+                ->where('id', $paymentTransaction->id)
+                ->update([
+                    'vnp_transaction_no' => $verified['transaction_no'],
+                    'vnp_amount' => $receivedAmount,
+                    'vnp_response_code' => $verified['response_code'],
+                    'vnp_transaction_status' => $verified['transaction_status'],
+                    'status' => $transactionStatus,
+                    'transaction_at' => $this->vnpayTransactionDate($query['vnp_PayDate'] ?? null),
+                    'updated_at' => now(),
+                ]);
+
+            $transaction = DB::table('payment_transactions')
+                ->where('id', $paymentTransaction->id)
+                ->first();
+
+            if (! $amountMatches) {
                 return [
                     'status' => 'amount_mismatch',
                     'rsp_code' => '04',
                     'message' => 'Số tiền phản hồi từ VNPay không khớp với giá trị đơn hàng.',
                     'order' => $order,
+                    'transaction' => $transaction,
+                ];
+            }
+
+            if (! $verified['is_success']) {
+                return [
+                    'status' => 'payment_failed',
+                    'rsp_code' => '00',
+                    'message' => $this->vnpayFailureMessage($verified['response_code']),
+                    'response_code' => $verified['response_code'],
+                    'order' => $order,
+                    'transaction' => $transaction,
+                ];
+            }
+
+            if ((int) $order->trang_thai === Order::STATUS_CANCELLED) {
+                return [
+                    'status' => 'order_cancelled',
+                    'rsp_code' => '02',
+                    'message' => 'VNPay đã báo thanh toán thành công nhưng đơn hàng đã bị hủy. Vui lòng liên hệ cửa hàng để được hỗ trợ.',
+                    'order' => $order,
+                    'transaction' => $transaction,
                 ];
             }
 
@@ -573,25 +699,7 @@ class CheckoutService
                     'rsp_code' => '02',
                     'message' => 'Đơn hàng đã được xác nhận thanh toán.',
                     'order' => $order,
-                ];
-            }
-
-            if ((int) $order->trang_thai === Order::STATUS_CANCELLED) {
-                return [
-                    'status' => 'order_cancelled',
-                    'rsp_code' => '02',
-                    'message' => 'Đơn hàng đã bị hủy nên không thể ghi nhận thanh toán.',
-                    'order' => $order,
-                ];
-            }
-
-            if (! $verified['is_success']) {
-                return [
-                    'status' => 'payment_failed',
-                    'rsp_code' => '00',
-                    'message' => 'Giao dịch thanh toán VNPay chưa hoàn tất hoặc đã bị hủy.',
-                    'response_code' => $verified['response_code'],
-                    'order' => $order,
+                    'transaction' => $transaction,
                 ];
             }
 
@@ -631,8 +739,58 @@ class CheckoutService
                 'rsp_code' => '00',
                 'message' => 'Thanh toán VNPay thành công. Đơn hàng của bạn đã được ghi nhận.',
                 'order' => $updatedOrder ?? $order,
+                'transaction' => $transaction,
             ];
         });
+    }
+
+    private function isVnPayOrder(object $order): bool
+    {
+        $paymentMethod = DB::table('phuong_thuc_thanh_toans')
+            ->where('id', $order->phuong_thuc_thanh_toan_id ?? null)
+            ->first();
+
+        if ($paymentMethod === null) {
+            return false;
+        }
+
+        $code = Str::upper(trim((string) ($paymentMethod->ma_phuong_thuc ?? '')));
+        $name = Str::lower(trim((string) ($paymentMethod->ten_phuong_thuc ?? '')));
+
+        return $code === 'VNPAY' || Str::contains($name, 'vnpay');
+    }
+
+    private function vnpayTransactionDate(mixed $payDate): string
+    {
+        $payDate = trim((string) $payDate);
+        if (! preg_match('/^\d{14}$/D', $payDate)) {
+            return now()->format('Y-m-d H:i:s');
+        }
+
+        $date = DateTimeImmutable::createFromFormat('!YmdHis', $payDate);
+        $errors = DateTimeImmutable::getLastErrors();
+
+        if (
+            $date === false
+            || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))
+        ) {
+            return now()->format('Y-m-d H:i:s');
+        }
+
+        return $date->format('Y-m-d H:i:s');
+    }
+
+    private function vnpayFailureMessage(string $responseCode): string
+    {
+        if ($responseCode === '24') {
+            return 'Bạn đã hủy giao dịch trên VNPay (mã phản hồi 24).';
+        }
+
+        if ($responseCode === '') {
+            return 'VNPay chưa xác nhận giao dịch thành công.';
+        }
+
+        return 'Giao dịch VNPay chưa thành công (mã phản hồi '.$responseCode.').';
     }
 
     /**

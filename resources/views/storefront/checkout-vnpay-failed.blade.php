@@ -28,8 +28,36 @@
                     </div>
                     <div class="d-flex justify-content-between py-1">
                         <span class="text-muted">Trạng thái thanh toán:</span>
-                        <span class="badge badge-warning">Chưa thanh toán</span>
+                        <span class="badge badge-warning">{{ \App\Models\Order::paymentStatusLabel((int) $order->trang_thai_thanh_toan) }}</span>
                     </div>
+                </div>
+            @endif
+
+            @if (!empty($transaction))
+                <div class="border rounded p-3 mb-4 text-left">
+                    <div class="font-weight-bold mb-2">Chi tiết giao dịch VNPay</div>
+                    <div class="d-flex justify-content-between py-1">
+                        <span class="text-muted">Số tiền giao dịch:</span>
+                        <strong>{{ number_format((int) ($transaction->vnp_amount ?? $transaction->amount), 0, ',', '.') }}₫</strong>
+                    </div>
+                    <div class="d-flex justify-content-between py-1">
+                        <span class="text-muted">Mã giao dịch VNPay:</span>
+                        <strong>{{ $transaction->vnp_transaction_no ?: 'Chưa được cấp' }}</strong>
+                    </div>
+                    <div class="d-flex justify-content-between py-1">
+                        <span class="text-muted">Thời gian giao dịch:</span>
+                        <strong>{{ $transaction->transaction_at ? \Illuminate\Support\Carbon::parse($transaction->transaction_at)->format('d/m/Y H:i:s') : '—' }}</strong>
+                    </div>
+                    <div class="d-flex justify-content-between py-1">
+                        <span class="text-muted">Trạng thái giao dịch:</span>
+                        <strong>{{ $transaction->status === 'success' ? 'Thành công' : 'Thất bại' }}</strong>
+                    </div>
+                    @if ($transaction->vnp_response_code !== null)
+                        <div class="d-flex justify-content-between py-1">
+                            <span class="text-muted">Mã phản hồi VNPay:</span>
+                            <strong>{{ $transaction->vnp_response_code }}</strong>
+                        </div>
+                    @endif
                 </div>
             @endif
 

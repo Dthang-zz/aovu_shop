@@ -22,7 +22,8 @@ class VnPayService
         int $amountVnd,
         string $ipAddress = '127.0.0.1',
         ?string $orderInfo = null,
-        ?string $bankCode = null
+        ?string $bankCode = null,
+        ?string $transactionReference = null
     ): string {
         $orderCode = trim($orderCode);
         if ($orderCode === '') {
@@ -42,7 +43,8 @@ class VnPayService
             $amountVnd,
             $ipAddress,
             $orderInfo,
-            $bankCode
+            $bankCode,
+            $transactionReference
         );
 
         $queryString = $this->buildCanonicalQueryString($params);
@@ -61,7 +63,8 @@ class VnPayService
         int $amountVnd,
         string $ipAddress = '127.0.0.1',
         ?string $orderInfo = null,
-        ?string $bankCode = null
+        ?string $bankCode = null,
+        ?string $transactionReference = null
     ): array {
         $now = now();
         $expireMinutes = max(5, (int) config('services.vnpay.expire_minutes', 15));
@@ -80,7 +83,9 @@ class VnPayService
                 : 'Thanh toan don hang '.$orderCode,
             'vnp_OrderType' => 'fashion',
             'vnp_ReturnUrl' => $this->resolveReturnUrl(),
-            'vnp_TxnRef' => $orderCode,
+            'vnp_TxnRef' => trim((string) $transactionReference) !== ''
+                ? trim((string) $transactionReference)
+                : $orderCode,
             'vnp_ExpireDate' => $now->copy()->addMinutes($expireMinutes)->format('YmdHis'),
         ];
 
@@ -123,7 +128,7 @@ class VnPayService
      * @return array{
      *     is_valid_signature: bool,
      *     is_success: bool,
-     *     order_code: string,
+     *     transaction_reference: string,
      *     amount: ?int,
      *     raw_amount: string,
      *     response_code: string,
@@ -134,10 +139,19 @@ class VnPayService
     public function verifyCallback(array $query): array
     {
         $providedHash = trim((string) ($query['vnp_SecureHash'] ?? ''));
+        $providedTmnCode = trim((string) ($query['vnp_TmnCode'] ?? ''));
+        $expectedTmnCode = $this->tmnCode();
         $signable = $this->extractSignableParameters($query);
 
         $isValidSignature = false;
-        if ($providedHash !== '' && $signable !== [] && $this->hashSecret() !== '') {
+        if (
+            $providedHash !== ''
+            && $providedTmnCode !== ''
+            && $expectedTmnCode !== ''
+            && hash_equals($expectedTmnCode, $providedTmnCode)
+            && $signable !== []
+            && $this->hashSecret() !== ''
+        ) {
             $expectedHash = hash_hmac(
                 'sha512',
                 $this->buildCanonicalQueryString($signable),
@@ -171,7 +185,7 @@ class VnPayService
         return [
             'is_valid_signature' => $isValidSignature,
             'is_success' => $isSuccess,
-            'order_code' => trim((string) ($query['vnp_TxnRef'] ?? '')),
+            'transaction_reference' => trim((string) ($query['vnp_TxnRef'] ?? '')),
             'amount' => $amountVnd,
             'raw_amount' => $rawAmount,
             'response_code' => $responseCode,

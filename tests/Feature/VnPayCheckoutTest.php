@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\ChucVu;
+use App\Models\DiaChi;
 use App\Models\GioHang;
 use App\Models\Order;
 use App\Models\Product;
@@ -69,6 +70,7 @@ class VnPayCheckoutTest extends TestCase
                 'email_nguoi_nhan' => $account->email,
                 'sdt_nguoi_nhan' => '0911222333',
                 'dia_chi_nguoi_nhan' => '123 Nguyễn Huệ, Quận 1, TP.HCM',
+                'saved_address_id' => $this->customerAddressId($account),
                 'voucher_code' => 'VNP30K',
                 'phuong_thuc_thanh_toan_id' => $vnpayMethodId,
             ]);
@@ -93,11 +95,18 @@ class VnPayCheckoutTest extends TestCase
         parse_str((string) parse_url($redirectUrl, PHP_URL_QUERY), $queryParams);
 
         $this->assertSame('AOVUSANDBOX', $queryParams['vnp_TmnCode'] ?? null);
-        $this->assertSame($order->ma_don_hang, $queryParams['vnp_TxnRef'] ?? null);
+        $this->assertNotSame($order->ma_don_hang, $queryParams['vnp_TxnRef'] ?? null);
         $this->assertSame('30000000', $queryParams['vnp_Amount'] ?? null);
         $this->assertSame('http://localhost:8000/checkout/vnpay/return', $queryParams['vnp_ReturnUrl'] ?? null);
         $this->assertNotEmpty($queryParams['vnp_SecureHash'] ?? null);
         $this->assertTrue(app(VnPayService::class)->isValidSignature($queryParams));
+        $this->assertDatabaseHas('payment_transactions', [
+            'don_hang_id' => $order->id,
+            'ma_don_hang' => $order->ma_don_hang,
+            'vnp_txn_ref' => $queryParams['vnp_TxnRef'],
+            'amount' => 300000,
+            'status' => 'pending',
+        ]);
     }
 
     public function test_vnpay_callback_success_updates_order_to_paid_redirects_to_success_and_prevents_duplicate_credit(): void
@@ -112,6 +121,7 @@ class VnPayCheckoutTest extends TestCase
                 'email_nguoi_nhan' => $account->email,
                 'sdt_nguoi_nhan' => '0922333444',
                 'dia_chi_nguoi_nhan' => '45 Lê Lợi, Quận 1',
+                'saved_address_id' => $this->customerAddressId($account),
                 'phuong_thuc_thanh_toan_id' => $this->vnpayPaymentMethodId(),
             ]);
 
@@ -129,7 +139,7 @@ class VnPayCheckoutTest extends TestCase
             'vnp_TmnCode' => 'AOVUSANDBOX',
             'vnp_TransactionNo' => '14998877',
             'vnp_TransactionStatus' => '00',
-            'vnp_TxnRef' => $order->ma_don_hang,
+            'vnp_TxnRef' => $this->paymentAttemptReference($order),
         ];
         $callbackParams['vnp_SecureHash'] = $vnPay->generateSignature($callbackParams);
 
@@ -143,13 +153,22 @@ class VnPayCheckoutTest extends TestCase
             ->assertOk()
             ->assertSee('Đặt hàng thành công')
             ->assertSee($order->ma_don_hang)
-            ->assertSee('Đã thanh toán');
+            ->assertSee('Đã thanh toán')
+            ->assertSee('Chi tiết giao dịch VNPay')
+            ->assertSee('14998877');
 
         $this->assertDatabaseHas('don_hangs', [
             'id' => $order->id,
             'trang_thai_thanh_toan' => Order::PAYMENT_PAID,
             'cong_thanh_toan' => 'VNPAY',
             'ma_giao_dich_thanh_toan' => '14998877',
+        ]);
+        $this->assertDatabaseHas('payment_transactions', [
+            'don_hang_id' => $order->id,
+            'vnp_transaction_no' => '14998877',
+            'vnp_amount' => 280000,
+            'vnp_response_code' => '00',
+            'status' => 'success',
         ]);
 
         $historyCountAfterFirstCallback = DB::table('lich_su_trang_thai_don_hangs')
@@ -166,6 +185,7 @@ class VnPayCheckoutTest extends TestCase
             1,
             DB::table('lich_su_trang_thai_don_hangs')->where('don_hang_id', $order->id)->count()
         );
+        $this->assertSame(1, DB::table('payment_transactions')->where('don_hang_id', $order->id)->count());
     }
 
     public function test_vnpay_callback_rejects_invalid_signature_and_amount_mismatch(): void
@@ -180,11 +200,13 @@ class VnPayCheckoutTest extends TestCase
                 'email_nguoi_nhan' => $account->email,
                 'sdt_nguoi_nhan' => '0933444555',
                 'dia_chi_nguoi_nhan' => '99 Trần Hưng Đạo',
+                'saved_address_id' => $this->customerAddressId($account),
                 'phuong_thuc_thanh_toan_id' => $this->vnpayPaymentMethodId(),
             ]);
 
         $order = DB::table('don_hangs')->where('tai_khoan_id', $account->id)->first();
         $vnPay = app(VnPayService::class);
+        $transactionReference = $this->paymentAttemptReference($order);
 
         // 1. Chữ ký giả mạo -> từ chối với HTTP 400 (Return) và RspCode 97 (IPN), giữ nguyên Chưa thanh toán
         $forgedParams = [
@@ -193,7 +215,7 @@ class VnPayCheckoutTest extends TestCase
             'vnp_TmnCode' => 'AOVUSANDBOX',
             'vnp_TransactionNo' => '999999',
             'vnp_TransactionStatus' => '00',
-            'vnp_TxnRef' => $order->ma_don_hang,
+            'vnp_TxnRef' => $transactionReference,
             'vnp_SecureHash' => str_repeat('a', 128),
         ];
 
@@ -211,6 +233,21 @@ class VnPayCheckoutTest extends TestCase
             'trang_thai_thanh_toan' => Order::PAYMENT_UNPAID,
         ]);
 
+        $wrongMerchantParams = [
+            'vnp_Amount' => (string) (280000 * 100),
+            'vnp_ResponseCode' => '00',
+            'vnp_TmnCode' => 'OTHERMERCHANT',
+            'vnp_TransactionNo' => '777777',
+            'vnp_TransactionStatus' => '00',
+            'vnp_TxnRef' => $transactionReference,
+        ];
+        $wrongMerchantParams['vnp_SecureHash'] = $vnPay->generateSignature($wrongMerchantParams);
+
+        $this->actingAs($account)
+            ->get(route('shop.checkout.vnpay.return', $wrongMerchantParams))
+            ->assertStatus(400)
+            ->assertSee('Chữ ký xác thực VNPay không hợp lệ.');
+
         // 2. Chữ ký đúng nhưng sai số tiền -> từ chối với HTTP 400 (Return) và RspCode 04 (IPN)
         $wrongAmountParams = [
             'vnp_Amount' => (string) (10000 * 100),
@@ -218,7 +255,7 @@ class VnPayCheckoutTest extends TestCase
             'vnp_TmnCode' => 'AOVUSANDBOX',
             'vnp_TransactionNo' => '888888',
             'vnp_TransactionStatus' => '00',
-            'vnp_TxnRef' => $order->ma_don_hang,
+            'vnp_TxnRef' => $transactionReference,
         ];
         $wrongAmountParams['vnp_SecureHash'] = $vnPay->generateSignature($wrongAmountParams);
 
@@ -235,6 +272,12 @@ class VnPayCheckoutTest extends TestCase
             'id' => $order->id,
             'trang_thai_thanh_toan' => Order::PAYMENT_UNPAID,
         ]);
+        $this->assertDatabaseHas('payment_transactions', [
+            'don_hang_id' => $order->id,
+            'vnp_amount' => 10000,
+            'vnp_response_code' => '00',
+            'status' => 'failed',
+        ]);
     }
 
     public function test_vnpay_cancelled_payment_keeps_unpaid_status_and_allows_retry_or_atomic_cancel(): void
@@ -249,6 +292,7 @@ class VnPayCheckoutTest extends TestCase
                 'email_nguoi_nhan' => $account->email,
                 'sdt_nguoi_nhan' => '0944555666',
                 'dia_chi_nguoi_nhan' => '12 Hai Bà Trưng',
+                'saved_address_id' => $this->customerAddressId($account),
                 'phuong_thuc_thanh_toan_id' => $this->vnpayPaymentMethodId(),
             ]);
 
@@ -256,12 +300,13 @@ class VnPayCheckoutTest extends TestCase
         $this->assertDatabaseHas('product_variants', ['id' => $variant->id, 'stock' => 3]);
 
         $vnPay = app(VnPayService::class);
+        $firstTransactionReference = $this->paymentAttemptReference($order);
         $cancelledParams = [
             'vnp_Amount' => (string) ((int) $order->tong_tien * 100),
             'vnp_ResponseCode' => '24',
             'vnp_TmnCode' => 'AOVUSANDBOX',
             'vnp_TransactionStatus' => '02',
-            'vnp_TxnRef' => $order->ma_don_hang,
+            'vnp_TxnRef' => $firstTransactionReference,
         ];
         $cancelledParams['vnp_SecureHash'] = $vnPay->generateSignature($cancelledParams);
 
@@ -269,6 +314,7 @@ class VnPayCheckoutTest extends TestCase
             ->get(route('shop.checkout.vnpay.return', $cancelledParams))
             ->assertOk()
             ->assertSee('Thanh toán VNPay chưa hoàn tất')
+            ->assertSee('mã phản hồi 24')
             ->assertSee('Thanh toán lại qua VNPay')
             ->assertSee('Hủy đơn hàng');
 
@@ -277,12 +323,24 @@ class VnPayCheckoutTest extends TestCase
             'trang_thai_thanh_toan' => Order::PAYMENT_UNPAID,
             'trang_thai' => Order::STATUS_PENDING,
         ]);
+        $this->assertDatabaseHas('payment_transactions', [
+            'don_hang_id' => $order->id,
+            'vnp_response_code' => '24',
+            'status' => 'failed',
+        ]);
 
         // Cho phép tạo lại URL thanh toán VNPay mới hợp lệ
         $retryResponse = $this->actingAs($account)
             ->post(route('shop.checkout.vnpay.retry', $order->ma_don_hang));
         $retryUrl = (string) $retryResponse->headers->get('Location');
         $this->assertStringStartsWith('https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?', $retryUrl);
+        parse_str((string) parse_url($retryUrl, PHP_URL_QUERY), $retryParams);
+        $this->assertNotSame($firstTransactionReference, $retryParams['vnp_TxnRef'] ?? null);
+        $this->assertDatabaseHas('payment_transactions', [
+            'don_hang_id' => $order->id,
+            'vnp_txn_ref' => $retryParams['vnp_TxnRef'],
+            'status' => 'pending',
+        ]);
 
         // Cho phép hủy an toàn: hoàn lại đúng 2 sản phẩm vào kho và không hoàn trùng khi bấm lần 2
         $this->actingAs($account)
@@ -310,6 +368,14 @@ class VnPayCheckoutTest extends TestCase
             ->value('id');
     }
 
+    private function paymentAttemptReference(object $order): string
+    {
+        return (string) DB::table('payment_transactions')
+            ->where('don_hang_id', $order->id)
+            ->orderByDesc('id')
+            ->value('vnp_txn_ref');
+    }
+
     private function createCustomerAccount(string $email, string $name, string $phone): TaiKhoan
     {
         $role = ChucVu::firstOrCreate(
@@ -317,7 +383,7 @@ class VnPayCheckoutTest extends TestCase
             ['mo_ta' => 'Tài khoản khách hàng cửa hàng']
         );
 
-        return TaiKhoan::create([
+        $account = TaiKhoan::create([
             'ho_ten' => $name,
             'email' => $email,
             'so_dien_thoai' => $phone,
@@ -326,6 +392,26 @@ class VnPayCheckoutTest extends TestCase
             'trang_thai' => true,
             'ngay_tao' => now(),
         ]);
+
+        DiaChi::query()->create([
+            'tai_khoan_id' => $account->id,
+            'ten_nguoi_nhan' => $name,
+            'sdt_nguoi_nhan' => $phone,
+            'tinh_thanh' => 'TP.HCM',
+            'phuong_xa' => 'Phường Bến Nghé',
+            'dia_chi_chi_tiet' => '123 Đường Kiểm Thử',
+            'is_default' => true,
+            'mac_dinh' => true,
+        ]);
+
+        return $account;
+    }
+
+    private function customerAddressId(TaiKhoan $account): int
+    {
+        return (int) DiaChi::query()
+            ->where('tai_khoan_id', $account->id)
+            ->value('id');
     }
 
     /**

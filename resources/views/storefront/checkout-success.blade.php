@@ -24,6 +24,35 @@
                     @endif
                 </p>
             @endif
+            @if (($confirmation['payment_method_code'] ?? '') === 'VNPAY')
+                <div style="margin:18px auto 0;max-width:480px;padding:16px 18px;border:1px solid #bbf7d0;border-radius:12px;background:#f0fdf4;text-align:left;font-size:13px;color:#334155">
+                    <div style="font-weight:700;color:#166534;margin-bottom:8px">Chi tiết giao dịch VNPay</div>
+                    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 0">
+                        <span>Số tiền đã thanh toán</span>
+                        <strong>{{ number_format((int) ($confirmation['payment_amount'] ?? $confirmation['total']), 0, ',', '.') }}₫</strong>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 0">
+                        <span>Mã giao dịch VNPay</span>
+                        <strong>{{ $confirmation['payment_transaction_no'] ?: 'Chưa được cấp' }}</strong>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 0">
+                        <span>Thời gian giao dịch</span>
+                        <strong>
+                            {{ !empty($confirmation['payment_transaction_at']) ? \Illuminate\Support\Carbon::parse($confirmation['payment_transaction_at'])->format('d/m/Y H:i:s') : '—' }}
+                        </strong>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 0">
+                        <span>Trạng thái giao dịch</span>
+                        <strong>{{ $confirmation['payment_transaction_status_label'] ?? 'Thành công' }}</strong>
+                    </div>
+                    @if (!empty($confirmation['payment_response_code']))
+                        <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 0">
+                            <span>Mã phản hồi</span>
+                            <strong>{{ $confirmation['payment_response_code'] }}</strong>
+                        </div>
+                    @endif
+                </div>
+            @endif
             <div style="display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:22px">
                 @auth
                     <a href="{{ route('account.orders.index') }}" style="padding:12px 22px;border-radius:999px;background:#1954ed;color:#fff;font-size:13px;font-weight:700">Xem lịch sử đơn hàng</a>

@@ -526,11 +526,13 @@
                                 $methodCode = \Illuminate\Support\Str::upper(trim((string) ($method->ma_phuong_thuc ?? '')));
                                 $methodNameLower = \Illuminate\Support\Str::lower((string) ($method->ten_phuong_thuc ?? ''));
                                 $isSePayMethod = $methodCode === 'SEPAY' || ($methodCode === '' && \Illuminate\Support\Str::contains($methodNameLower, 'sepay'));
+                                $isVnPayMethod = $methodCode === 'VNPAY' || ($methodCode === '' && \Illuminate\Support\Str::contains($methodNameLower, 'vnpay'));
                                 $isWalletMethod = $methodCode === 'WALLET' || ($methodCode === '' && \Illuminate\Support\Str::contains($methodNameLower, ['ví aovu', 'vi aovu', 'ví điện tử']));
                                 $isCODMethod = $methodCode === 'COD' || ($methodCode === '' && \Illuminate\Support\Str::contains($methodNameLower, ['cod', 'nhận hàng']));
-                                $methodDisabled = $isSePayMethod && (empty($sePayConfigured) || !auth()->check());
+                                $methodDisabled = ($isSePayMethod && (empty($sePayConfigured) || !auth()->check()))
+                                    || ($isVnPayMethod && empty($vnPayConfigured));
                             @endphp
-                            @continue(! $isSePayMethod && ! $isWalletMethod && ! $isCODMethod)
+                            @continue(! $isSePayMethod && ! $isVnPayMethod && ! $isWalletMethod && ! $isCODMethod)
                             <label class="checkout-payment-option" style="{{ $methodDisabled ? 'opacity:.55;cursor:not-allowed;' : '' }}">
                                 <input type="radio" class="checkout-payment-method" name="phuong_thuc_thanh_toan_id"
                                     value="{{ $method->id }}"
@@ -544,6 +546,8 @@
                                             Thanh toán khi nhận hàng (COD)
                                         @elseif ($isWalletMethod)
                                             Thanh toán bằng Ví AOVU
+                                        @elseif ($isVnPayMethod)
+                                            Thanh toán trực tuyến qua VNPay
                                         @else
                                             Thanh toán online qua SePay
                                         @endif
@@ -557,6 +561,10 @@
                                             @else
                                                 Đăng nhập để thanh toán bằng số dư Ví AOVU.
                                             @endif
+                                        @elseif ($isVnPayMethod && $methodDisabled)
+                                            VNPay chưa được cấu hình; phương thức sẽ khả dụng sau khi hoàn tất cấu hình.
+                                        @elseif ($isVnPayMethod)
+                                            Thanh toán qua VNPay Sandbox bằng thẻ ATM nội địa, thẻ quốc tế hoặc VNPay-QR.
                                         @elseif ($methodDisabled)
                                             SePay chưa được cấu hình hoặc bạn chưa đăng nhập. Phương thức sẽ khả dụng sau khi hoàn tất cấu hình.
                                         @else
@@ -567,7 +575,7 @@
                             </label>
                         @empty
                             <div class="checkout-alert checkout-alert-error">
-                                Chưa có phương thức COD, Ví AOVU hoặc SePay khả dụng. Vui lòng kiểm tra cấu hình phương thức thanh toán.
+                                Chưa có phương thức COD, Ví AOVU, SePay hoặc VNPay khả dụng. Vui lòng kiểm tra cấu hình phương thức thanh toán.
                             </div>
                         @endforelse
 

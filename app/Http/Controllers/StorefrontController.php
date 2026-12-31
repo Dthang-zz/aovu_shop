@@ -1071,7 +1071,8 @@ class StorefrontController extends Controller
         CartService $cartService,
         CheckoutService $checkout,
         GhnShippingService $ghnShipping,
-        AddressBookService $addressBook
+        AddressBookService $addressBook,
+        VnPayService $vnPayService
     ): View|RedirectResponse {
         if (! Auth::check()) {
             return redirect()->route('login')->with('info', 'Vui lòng đăng nhập để chọn địa chỉ giao hàng đã lưu.');
@@ -1154,9 +1155,7 @@ class StorefrontController extends Controller
 
         $customer = $this->prefillAuthenticatedCustomer($selectedSavedAddress);
 
-        // Checkout chỉ hỗ trợ COD, Ví AOVU và SePay. Các phương thức cũ
-        // (chuyển khoản thủ công/VNPay) vẫn được giữ trong DB để không ảnh hưởng
-        // dữ liệu đơn hàng lịch sử, nhưng không hiển thị hoặc chấp nhận khi đặt hàng mới.
+        // Các phương thức thanh toán được hỗ trợ tại checkout.
         $paymentMethods = DB::table('phuong_thuc_thanh_toans')
             ->where('trang_thai', true)
             ->orderBy('id')
@@ -1165,14 +1164,15 @@ class StorefrontController extends Controller
                 $code = Str::upper(trim((string) ($method->ma_phuong_thuc ?? '')));
                 $name = Str::lower(trim((string) ($method->ten_phuong_thuc ?? '')));
 
-                return in_array($code, ['COD', 'WALLET', 'SEPAY'], true)
+                return in_array($code, ['COD', 'WALLET', 'SEPAY', 'VNPAY'], true)
                     || ($code === '' && (
-                        Str::contains($name, ['nhận hàng', 'cod', 'ví aovu', 'vi aovu', 'sepay'])
+                        Str::contains($name, ['nhận hàng', 'cod', 'ví aovu', 'vi aovu', 'sepay', 'vnpay'])
                     ));
             })
             ->values();
 
         $ghnConfigured = $ghnShipping->isConfigured();
+        $vnPayConfigured = $vnPayService->isConfigured();
         $ghnProvinces = $ghnShipping->getProvincesNew();
         $selectedProvinceId = (int) ($shippingDestination['to_province_id'] ?? 0);
         $selectedDistrictId = 0;
@@ -1202,6 +1202,7 @@ class StorefrontController extends Controller
             'paymentMethods' => $paymentMethods,
             'defaultPaymentMethodId' => $defaultPaymentMethod?->id,
             'sePayConfigured' => $sePayConfigured,
+            'vnPayConfigured' => $vnPayConfigured,
             'voucherCode' => $voucherCode,
             'shippingDestination' => $shippingDestination,
             'ghnConfigured' => $ghnConfigured,
@@ -1522,7 +1523,8 @@ class StorefrontController extends Controller
         Request $request,
         CartService $cartService,
         CheckoutService $checkout,
-        AddressBookService $addressBook
+        AddressBookService $addressBook,
+        VnPayService $vnPayService
     ): RedirectResponse {
         if (! Auth::check()) {
             return redirect()->route('login')->with('info', 'Vui lòng đăng nhập để đặt hàng bằng địa chỉ đã lưu.');
@@ -1673,10 +1675,12 @@ class StorefrontController extends Controller
             || ($paymentMethodCode === '' && Str::contains($paymentMethodName, ['ví aovu', 'vi aovu', 'ví điện tử']));
         $isSePay = $paymentMethodCode === 'SEPAY'
             || ($paymentMethodCode === '' && Str::contains($paymentMethodName, 'sepay'));
+        $isVnPay = $paymentMethodCode === 'VNPAY'
+            || ($paymentMethodCode === '' && Str::contains($paymentMethodName, 'vnpay'));
 
-        if (! $isCOD && ! $isWallet && ! $isSePay) {
+        if (! $isCOD && ! $isWallet && ! $isSePay && ! $isVnPay) {
             throw ValidationException::withMessages([
-                'phuong_thuc_thanh_toan_id' => 'Checkout chỉ hỗ trợ COD, Ví AOVU hoặc thanh toán online qua SePay.',
+                'phuong_thuc_thanh_toan_id' => 'Phương thức thanh toán không được hỗ trợ tại checkout.',
             ]);
         }
 
@@ -1684,6 +1688,12 @@ class StorefrontController extends Controller
         if ($isSePay && (! Auth::check() || ! $sePayService->isConfigured())) {
             throw ValidationException::withMessages([
                 'phuong_thuc_thanh_toan_id' => 'SePay chưa được cấu hình đầy đủ. Vui lòng chọn COD hoặc Ví AOVU, hoặc cấu hình SePay trước.',
+            ]);
+        }
+
+        if ($isVnPay && ! $vnPayService->isConfigured()) {
+            throw ValidationException::withMessages([
+                'phuong_thuc_thanh_toan_id' => 'VNPay chưa được cấu hình đầy đủ. Vui lòng chọn phương thức khác hoặc liên hệ cửa hàng.',
             ]);
         }
 
@@ -1744,6 +1754,19 @@ class StorefrontController extends Controller
             'checkout_voucher_removed_manually',
         ]);
 
+        if ($isVnPay) {
+            $orderCode = (string) $confirmation['order_code'];
+            $paymentUrl = $checkout->createVnPayPaymentUrl(
+                $orderCode,
+                (int) $confirmation['total'],
+                (string) ($request->ip() ?: '127.0.0.1'),
+                $vnPayService
+            );
+            Session::put('pending_vnpay_order_code', $orderCode);
+
+            return redirect()->away($paymentUrl);
+        }
+
         Session::put(
             'last_order_confirmation',
             $confirmation
@@ -1776,6 +1799,12 @@ class StorefrontController extends Controller
                 'total' => (int) round((float) ($order->tong_tien ?? 0)),
                 'payment_method' => 'Thanh toán trực tuyến qua VNPay',
                 'payment_status_label' => 'Đã thanh toán',
+                'payment_method_code' => 'VNPAY',
+                'payment_amount' => (int) ($result['transaction']->vnp_amount ?? $result['transaction']->amount ?? $order->tong_tien),
+                'payment_transaction_no' => $result['transaction']->vnp_transaction_no ?? null,
+                'payment_transaction_at' => $result['transaction']->transaction_at ?? null,
+                'payment_response_code' => $result['transaction']->vnp_response_code ?? null,
+                'payment_transaction_status_label' => 'Thành công',
             ]);
 
             return redirect()
@@ -1783,7 +1812,13 @@ class StorefrontController extends Controller
                 ->with('success', (string) ($result['message'] ?? 'Thanh toán VNPay thành công.'));
         }
 
-        $isRejected = in_array($status, ['invalid_signature', 'order_not_found', 'amount_mismatch'], true);
+        $isRejected = in_array($status, [
+            'invalid_signature',
+            'order_not_found',
+            'transaction_not_found',
+            'invalid_payment_method',
+            'amount_mismatch',
+        ], true);
         $httpCode = $isRejected ? 400 : 200;
 
         if ($request->expectsJson()) {
@@ -1805,6 +1840,7 @@ class StorefrontController extends Controller
             'status' => $status,
             'message' => (string) ($result['message'] ?? 'Giao dịch thanh toán chưa hoàn tất.'),
             'order' => $isRejected ? null : $order,
+            'transaction' => $result['transaction'] ?? null,
             'canRetryOrCancel' => $canManageUnpaidOrder,
         ], $httpCode);
     }
@@ -1831,7 +1867,8 @@ class StorefrontController extends Controller
     public function retryVnPay(
         Request $request,
         string $orderCode,
-        VnPayService $vnPayService
+        VnPayService $vnPayService,
+        CheckoutService $checkout
     ): RedirectResponse {
         $order = DB::table('don_hangs')->where('ma_don_hang', $orderCode)->first();
         abort_if($order === null || ! $this->canAccessUnpaidVnPayOrder($order), 403);
@@ -1848,10 +1885,11 @@ class StorefrontController extends Controller
                 ->with('error', 'Không thể thực hiện thanh toán lại cho đơn hàng này.');
         }
 
-        $paymentUrl = $vnPayService->createPaymentUrl(
+        $paymentUrl = $checkout->createVnPayPaymentUrl(
             (string) $order->ma_don_hang,
             (int) round((float) $order->tong_tien),
-            (string) ($request->ip() ?: '127.0.0.1')
+            (string) ($request->ip() ?: '127.0.0.1'),
+            $vnPayService
         );
 
         return redirect()->away($paymentUrl);
