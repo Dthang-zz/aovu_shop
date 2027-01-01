@@ -93,7 +93,7 @@ class SePayService
                     $warningNote = '[CẢNH BÁO TIỀN ĐẾN MUỘN] Nhận '.$amount.'đ qua SePay (Mã GD: '.$transactionId.') sau khi đơn đã hủy — cần Admin đối soát hoàn tiền thủ công.';
 
                     DB::table('sepay_payment_intents')->where('id', $intent->id)->update([
-                        'status' => 'late_payment_cancelled',
+                        'status' => 'late_payment',
                         'sepay_transaction_id' => $transactionId,
                         'bank_reference' => (string) ($payload['referenceCode'] ?? ''),
                         'webhook_payload' => json_encode($payload, JSON_UNESCAPED_UNICODE),

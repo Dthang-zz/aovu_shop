@@ -401,7 +401,7 @@ class LecturerFeedbackOrderFinanceTest extends TestCase
         $this->assertStringContainsString('CẢNH BÁO TIỀN ĐẾN MUỘN', (string) $order->ghi_chu);
         $this->assertDatabaseHas('sepay_payment_intents', [
             'reference_code' => 'AOVULATE999',
-            'status' => 'late_payment_cancelled',
+            'status' => 'late_payment',
             'sepay_transaction_id' => 987654,
         ]);
     }

@@ -266,7 +266,7 @@ class StorefrontController extends Controller
             ];
             $imagePath = $product->images->first()?->link_hinh_anh ?: $product->hinh_anh;
             $imageUrl = $imagePath
-                ? (Str::startsWith($imagePath, ['http://', 'https://']) ? $imagePath : Storage::url($imagePath))
+                ? Product::resolveMediaUrl($imagePath)
                 : null;
 
             return [
@@ -313,7 +313,7 @@ class StorefrontController extends Controller
         }
         $galleryUrls = $gallery
             ->unique()
-            ->map(fn (string $path): string => Str::startsWith($path, ['http://', 'https://']) ? $path : Storage::url($path))
+            ->map(fn (string $path): string => Product::resolveMediaUrl($path))
             ->values()
             ->all();
 
@@ -397,7 +397,7 @@ class StorefrontController extends Controller
             $product = $line['product'];
             $imagePath = $product->images->first()?->link_hinh_anh ?: $product->hinh_anh;
             $imageUrl = $imagePath
-                ? (Str::startsWith($imagePath, ['http://', 'https://']) ? $imagePath : Storage::url($imagePath))
+                ? Product::resolveMediaUrl($imagePath)
                 : null;
             $qty = (int) ($line['quantity'] ?? 1);
             $totalCount += $qty;
@@ -476,7 +476,7 @@ class StorefrontController extends Controller
         }
         $galleryImages = $galleryImages
             ->unique()
-            ->map(fn (string $path): string => Str::startsWith($path, ['http://', 'https://']) ? $path : Storage::url($path))
+            ->map(fn (string $path): string => Product::resolveMediaUrl($path))
             ->values()
             ->all();
         $variantAttributes = [];

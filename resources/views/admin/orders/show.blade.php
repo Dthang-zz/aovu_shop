@@ -33,6 +33,7 @@
                     <div class="col-sm-6 mb-3"><div class="text-muted small">Ngày đặt hàng</div><div class="font-weight-bold">{{ $order->ngay_dat ? \Illuminate\Support\Carbon::parse($order->ngay_dat)->format('d/m/Y H:i') : '—' }}</div></div>
                     <div class="col-sm-6 mb-3"><div class="text-muted small">Địa chỉ giao hàng</div><div class="font-weight-bold">{{ $order->dia_chi_nguoi_nhan ?: 'Chưa có địa chỉ' }}</div></div>
                     <div class="col-sm-6 mb-3"><div class="text-muted small">Thanh toán</div><div class="font-weight-bold">{{ $order->payment_status_label }}</div><div class="text-muted small">{{ $order->payment_method_name ?: 'Chưa chọn phương thức' }}</div></div>
+                    <div class="col-sm-6 mb-3"><div class="text-muted small">Ngày thanh toán</div><div class="font-weight-bold">{{ ! empty($order->ngay_thanh_toan) ? \Illuminate\Support\Carbon::parse($order->ngay_thanh_toan)->format('d/m/Y H:i') : 'Chưa thanh toán' }}</div></div>
                     @if ($order->ghi_chu)
                         <div class="col-12 mb-3"><div class="text-muted small">Ghi chú của khách</div><div>{{ $order->ghi_chu }}</div></div>
                     @endif
@@ -94,9 +95,13 @@
                     <span class="text-muted">Trạng thái</span>
                     <span class="badge badge-{{ $order->status_badge }} px-2 py-1">{{ $order->status_label }}</span>
                 </div>
-                <div class="d-flex justify-content-between align-items-center">
+                <div class="d-flex justify-content-between align-items-center mb-2">
                     <span class="text-muted">Thanh toán</span>
                     <span class="font-weight-bold">{{ $order->payment_status_label }}</span>
+                </div>
+                <div class="d-flex justify-content-between align-items-center">
+                    <span class="text-muted">Ngày thanh toán</span>
+                    <span class="font-weight-bold">{{ ! empty($order->ngay_thanh_toan) ? \Illuminate\Support\Carbon::parse($order->ngay_thanh_toan)->format('d/m/Y H:i') : 'Chưa thanh toán' }}</span>
                 </div>
             </div>
             <div class="card-footer bg-white">

@@ -136,9 +136,14 @@ class Order extends Model
             return false;
         }
 
+        $columns = ['ten_phuong_thuc'];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('phuong_thuc_thanh_toans', 'ma_phuong_thuc')) {
+            $columns[] = 'ma_phuong_thuc';
+        }
+
         $method = \Illuminate\Support\Facades\DB::table('phuong_thuc_thanh_toans')
             ->where('id', $paymentMethodId)
-            ->first(['ma_phuong_thuc', 'ten_phuong_thuc']);
+            ->first($columns);
 
         if ($method === null) {
             return false;

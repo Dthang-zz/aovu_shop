@@ -62,6 +62,29 @@ class Product extends Model
         return $this->belongsToMany(Promotion::class, 'promotion_products', 'product_id', 'promotion_id');
     }
 
+    public static function resolveMediaUrl(?string $path, string $fallback = 'images/placeholder-product.svg'): string
+    {
+        $trimmed = trim((string) $path);
+        if ($trimmed === '') {
+            return asset($fallback);
+        }
+
+        if (\Illuminate\Support\Str::startsWith($trimmed, ['http://', 'https://'])) {
+            return $trimmed;
+        }
+
+        $normalized = ltrim($trimmed, '/');
+        if (\Illuminate\Support\Str::startsWith($normalized, 'storage/')) {
+            $normalized = substr($normalized, 8);
+        }
+
+        if ($normalized !== '' && \Illuminate\Support\Facades\Storage::disk('public')->exists($normalized)) {
+            return \Illuminate\Support\Facades\Storage::disk('public')->url($normalized);
+        }
+
+        return asset($fallback);
+    }
+
     /**
      * Giá gốc chuẩn của sản phẩm (ưu tiên giá biến thể mặc định nếu có).
      */
