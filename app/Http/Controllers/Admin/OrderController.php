@@ -235,6 +235,10 @@ class OrderController extends Controller
                 );
             }
 
+            if (in_array($targetStatus, [Order::STATUS_COMPLETED, Order::STATUS_CANCELLED], true)) {
+                \App\Models\Product::syncSoldCountsForOrder((int) $record->getKey());
+            }
+
             if (! empty($record->tai_khoan_id)) {
                 $statusText = Order::statuses()[$targetStatus] ?? 'Đã cập nhật';
                 UserNotification::notifyAccount(

@@ -829,7 +829,10 @@
 
                             <div style="margin-top:10px;padding:10px 12px;border-radius:9px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:12px;">
                                 ★ Hoàn tất đơn hàng này bạn sẽ tích lũy thêm
-                                <strong id="checkout-estimated-points">+{{ (int) ($estimatedPoints ?? floor($total / 10000)) }}</strong> điểm thưởng (1 điểm / 10.000₫).
+                                @php
+                                    $vndPerPoint = \App\Services\SettingService::int('loyalty_vnd_per_point', 10000, 1);
+                                @endphp
+                                <strong id="checkout-estimated-points">+{{ (int) ($estimatedPoints ?? floor($total / $vndPerPoint)) }}</strong> điểm thưởng (1 điểm / {{ number_format($vndPerPoint, 0, ',', '.') }}₫).
                             </div>
 
                             <p style="font-size:12px;color:#888;margin-top:12px;line-height:1.6;">

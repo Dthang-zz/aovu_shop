@@ -527,6 +527,7 @@ class CustomerOrderService
             }
 
             $this->awardLoyaltyPoints($lockedOrder, $accountId);
+            \App\Models\Product::syncSoldCountsForOrder((int) $lockedOrder->id);
 
             return DB::table('don_hangs')->where('id', $lockedOrder->id)->first();
         });
@@ -1063,7 +1064,7 @@ class CustomerOrderService
             return;
         }
 
-        $vndPerPoint = max(1000, SettingService::int('loyalty_vnd_per_point', 10000, 1000));
+        $vndPerPoint = max(1, SettingService::int('loyalty_vnd_per_point', 10000, 1));
         $points = (int) floor(((float) ($order->tong_tien ?? 0)) / $vndPerPoint);
         if ($points <= 0) {
             return;

@@ -134,12 +134,12 @@ Route::post('/lien-he', [ContactController::class, 'store'])
 Route::view('/chinh-sach', 'client.policies')->name('policies');
 Route::get('/shop', [StorefrontController::class, 'index'])->name('shop.products.index');
 Route::get('/shop/search-suggest', [StorefrontController::class, 'searchSuggest'])
-    ->middleware('throttle:90,1')
+    ->middleware('throttle:240,1')
     ->name('shop.search.suggest');
 Route::delete('/shop/search-history', [StorefrontController::class, 'clearSearchHistory'])->name('shop.search-history.clear');
 Route::get('/shop/{product}/quick-view', [StorefrontController::class, 'quickView'])
     ->whereNumber('product')
-    ->middleware('throttle:90,1')
+    ->middleware('throttle:240,1')
     ->name('shop.products.quick-view');
 Route::get('/shop/{product}', [StorefrontController::class, 'show'])
     ->whereNumber('product')
@@ -171,11 +171,11 @@ Route::post('/khuyen-mai/luu-ma/{voucher}', [PromotionPageController::class, 'sa
 Route::get('/yeu-thich', [WishlistController::class, 'index'])->name('wishlist.index');
 Route::post('/yeu-thich/{product}/toggle', [WishlistController::class, 'toggle'])
     ->whereNumber('product')
-    ->middleware('throttle:60,1')
+    ->middleware('throttle:120,1')
     ->name('wishlist.toggle');
 Route::post('/cart/items', [StorefrontController::class, 'addToCart'])->name('shop.cart.items.store');
 Route::get('/cart/mini', [StorefrontController::class, 'miniCart'])
-    ->middleware('throttle:90,1')
+    ->middleware('throttle:240,1')
     ->name('shop.cart.mini');
 Route::get('/cart', [StorefrontController::class, 'cart'])->name('shop.cart');
 Route::patch('/cart/items/{item}', [StorefrontController::class, 'updateCart'])->name('shop.cart.items.update');
@@ -184,16 +184,16 @@ Route::patch('/cart/selection', [StorefrontController::class, 'toggleCartSelectA
 Route::delete('/cart/items/{item}', [StorefrontController::class, 'removeFromCart'])->name('shop.cart.items.destroy');
 Route::get('/checkout', [StorefrontController::class, 'checkout'])->name('shop.checkout');
 Route::post('/checkout/shipping-fee', [StorefrontController::class, 'previewShippingFee'])
-    ->middleware('throttle:30,1')
+    ->middleware('throttle:120,1')
     ->name('shop.checkout.shipping-fee');
 Route::get('/checkout/ghn/locations', [StorefrontController::class, 'ghnLocations'])
-    ->middleware('throttle:60,1')
+    ->middleware('throttle:240,1')
     ->name('shop.checkout.ghn-locations');
 Route::post('/checkout/voucher', [StorefrontController::class, 'applyVoucher'])
-    ->middleware('throttle:20,1')
+    ->middleware('throttle:120,1')
     ->name('shop.checkout.voucher.apply');
 Route::post('/checkout/voucher/remove', [StorefrontController::class, 'removeVoucher'])
-    ->middleware('throttle:20,1')
+    ->middleware('throttle:120,1')
     ->name('shop.checkout.voucher.remove');
 Route::post('/checkout', [StorefrontController::class, 'placeOrder'])->name('shop.checkout.store');
 Route::get('/checkout/vnpay/return', [StorefrontController::class, 'vnpayReturn'])
@@ -209,14 +209,14 @@ Route::post('/checkout/vnpay/{orderCode}/cancel', [StorefrontController::class, 
 Route::get('/checkout/success', [StorefrontController::class, 'orderConfirmation'])->name('shop.checkout.success');
 
 Route::get('/support-chat', [SupportChatController::class, 'index'])
-    ->middleware('throttle:60,1')
+    ->middleware('throttle:240,1')
     ->name('support-chat.index');
 Route::post('/support-chat/messages', [SupportChatController::class, 'store'])
-    ->middleware('throttle:30,1')
+    ->middleware('throttle:120,1')
     ->name('support-chat.store');
 
 Route::get('/notifications/poll', [NotificationController::class, 'poll'])
-    ->middleware('throttle:60,1')
+    ->middleware('throttle:240,1')
     ->name('notifications.poll');
 
 Route::middleware(['auth', 'role:admin'])->group(function () {
@@ -232,19 +232,19 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
             ->name('orders.items');
         Route::post('/conversations/{conversation}/return-requests', [ReturnRequestController::class, 'storeFromConversation'])
             ->whereNumber('conversation')
-            ->middleware('throttle:20,1')
+            ->middleware('throttle:120,1')
             ->name('return-requests.store');
         Route::get('/conversations/{conversation}/messages', [AdminSupportChatController::class, 'messages'])
             ->whereNumber('conversation')
-            ->middleware('throttle:60,1')
+            ->middleware('throttle:240,1')
             ->name('messages');
         Route::post('/conversations/{conversation}/messages', [AdminSupportChatController::class, 'storeMessage'])
             ->whereNumber('conversation')
-            ->middleware('throttle:30,1')
+            ->middleware('throttle:120,1')
             ->name('messages.store');
         Route::patch('/conversations/{conversation}/status', [AdminSupportChatController::class, 'updateStatus'])
             ->whereNumber('conversation')
-            ->middleware('throttle:30,1')
+            ->middleware('throttle:120,1')
             ->name('status.update');
     });
 
@@ -332,7 +332,7 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::get('/admin/returns', [ReturnRequestController::class, 'index'])->name('admin.returns.index');
     Route::get('/admin/returns/create', [ReturnRequestController::class, 'create'])->name('admin.returns.create');
     Route::post('/admin/returns', [ReturnRequestController::class, 'store'])
-        ->middleware('throttle:20,1')
+        ->middleware('throttle:120,1')
         ->name('admin.returns.store');
     Route::get('/admin/returns/{returnRequest}', [ReturnRequestController::class, 'show'])
         ->whereNumber('returnRequest')
@@ -395,7 +395,7 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
         ->name('admin.news-comments.status');
     Route::post('/admin/news-comments/{comment}/replies', [AdminNewsCommentController::class, 'reply'])
         ->whereNumber('comment')
-        ->middleware('throttle:30,1')
+        ->middleware('throttle:120,1')
         ->name('admin.news-comments.reply');
     Route::delete('/admin/news-comments/{comment}', [AdminNewsCommentController::class, 'destroy'])
         ->whereNumber('comment')

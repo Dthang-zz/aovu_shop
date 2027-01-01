@@ -1,9 +1,14 @@
 @extends('layouts.client')
 
+@php
+    $vndPerPoint = \App\Services\SettingService::int('loyalty_vnd_per_point', 10000, 1);
+    $vndPerPointLabel = number_format($vndPerPoint, 0, ',', '.').'₫';
+@endphp
+
 @section('title', 'Tích điểm đổi quà')
 @section('eyebrow', 'AOVU / LOYALTY')
 @section('page_heading', 'Tích điểm đổi quà')
-@section('page_subtitle', 'Nhận 1 điểm cho mỗi 10.000₫ khi đơn hàng hoàn thành và đổi lấy mã giảm giá hoặc quà tặng độc quyền.')
+@section('page_subtitle', 'Nhận 1 điểm cho mỗi '.$vndPerPointLabel.' khi đơn hàng hoàn thành và đổi lấy mã giảm giá hoặc quà tặng độc quyền.')
 
 @push('styles')
 <style>
@@ -44,7 +49,7 @@
         <div>
             <div style="font-size:11px;letter-spacing:.18em;opacity:.85;margin-bottom:8px">ĐIỂM THƯỞNG CỦA BẠN</div>
             <div class="loyalty-points">{{ number_format($points) }} điểm</div>
-            <p style="margin:8px 0 0;font-size:13px;opacity:.9">Tích lũy tự động 1 điểm / 10.000₫ ngay khi đơn hàng hoàn thành.</p>
+            <p style="margin:8px 0 0;font-size:13px;opacity:.9">Tích lũy tự động 1 điểm / {{ $vndPerPointLabel }} ngay khi đơn hàng hoàn thành.</p>
         </div>
         <a href="{{ route('account.orders.index') }}" style="padding:11px 20px;border-radius:999px;border:1px solid #ffffff70;color:#fff;font-size:12px;font-weight:700">Xem đơn hàng của tôi →</a>
     </section>

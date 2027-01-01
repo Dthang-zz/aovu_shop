@@ -105,9 +105,9 @@
                             @forelse ($redemptions as $row)
                                 <tr>
                                     <td>{{ $row->customer_name ?? '#'.$row->tai_khoan_id }}</td>
-                                    <td>{{ $row->reward_name ?? 'Quà #'.$row->phan_qua_id }}</td>
-                                    <td><code>{{ $row->voucher_code }}</code></td>
-                                    <td class="text-right text-danger font-weight-bold">-{{ number_format((int) $row->diem_da_dung) }}</td>
+                                    <td>{{ $row->reward_name ?? ($row->phan_qua_id ? 'Quà #'.$row->phan_qua_id : ($row->mo_ta ?? 'Đổi điểm')) }}</td>
+                                    <td><code>{{ $row->voucher_code ?: '—' }}</code></td>
+                                    <td class="text-right text-danger font-weight-bold">-{{ number_format(abs((int) ($row->diem_thay_doi ?? $row->diem_da_dung ?? 0))) }}</td>
                                 </tr>
                             @empty
                                 <tr><td colspan="4" class="text-center text-muted py-3">Chưa có lượt đổi điểm nào.</td></tr>

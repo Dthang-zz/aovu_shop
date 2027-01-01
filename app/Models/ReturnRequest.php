@@ -286,6 +286,7 @@ class ReturnRequest extends Model
 
         if ($updates !== []) {
             DB::table('don_hangs')->where('id', $orderId)->update($updates);
+            Product::syncSoldCountsForOrder($orderId);
 
             if (isset($updates['trang_thai']) && Schema::hasTable('lich_su_trang_thai_don_hangs')) {
                 DB::table('lich_su_trang_thai_don_hangs')->insert([

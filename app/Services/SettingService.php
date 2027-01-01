@@ -78,6 +78,7 @@ class SettingService
             'store_hotline' => (string) self::get('store_hotline', '1900 6868'),
             'store_email' => (string) self::get('store_email', 'support@aovu.vn'),
             'store_address' => (string) self::get('store_address', 'Số 68 Phố Chùa Bộc, Quận Đống Đa, Hà Nội'),
+            'store_hours' => (string) self::get('store_hours', '08:30 – 22:00 (Thứ 2 – Chủ nhật)'),
             'social_facebook' => (string) self::get('social_facebook', ''),
             'social_instagram' => (string) self::get('social_instagram', ''),
             'social_tiktok' => (string) self::get('social_tiktok', ''),

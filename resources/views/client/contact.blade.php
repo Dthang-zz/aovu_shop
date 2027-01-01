@@ -79,7 +79,7 @@
         <div class="contact-info-card">
             <div class="contact-info-icon">🕒</div>
             <h3>Giờ mở cửa</h3>
-            <p><strong>08:30 – 22:00</strong> (Thứ 2 – Chủ nhật)</p>
+            <p><strong>{{ $storeSettings['store_hours'] ?? '08:30 – 22:00 (Thứ 2 – Chủ nhật)' }}</strong></p>
             <p style="font-size:12px;color:#16a34a;font-weight:600;margin-top:auto">Hoạt động cả ngày lễ &amp; cuối tuần</p>
         </div>
     </section>
@@ -174,7 +174,7 @@
                 </div>
                 <div class="contact-faq-item">
                     <strong>3. Điểm thưởng tích lũy dùng như thế nào?</strong>
-                    <p>Mỗi 10.000₫ thanh toán đơn hoàn thành tích được 1 điểm để đổi voucher hoặc quà tặng hiện vật tại trang Tích điểm.</p>
+                    <p>Mỗi {{ number_format(\App\Services\SettingService::int('loyalty_vnd_per_point', 10000, 1), 0, ',', '.') }}₫ thanh toán đơn hoàn thành tích được 1 điểm để đổi voucher hoặc quà tặng hiện vật tại trang Tích điểm.</p>
                 </div>
             </div>
         </aside>

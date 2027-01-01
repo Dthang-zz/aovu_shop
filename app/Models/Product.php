@@ -61,4 +61,120 @@ class Product extends Model
     {
         return $this->belongsToMany(Promotion::class, 'promotion_products', 'product_id', 'promotion_id');
     }
+
+    /**
+     * Giá gốc chuẩn của sản phẩm (ưu tiên giá biến thể mặc định nếu có).
+     */
+    public function defaultBasePrice(): int
+    {
+        $base = max(0, (int) ($this->gia_san_pham ?? 0));
+
+        $activeVariants = $this->relationLoaded('variants')
+            ? $this->variants->where('status', 'active')->sortBy('id')
+            : $this->variants()->where('status', 'active')->orderBy('id')->get();
+
+        $firstWithPrice = $activeVariants->first(
+            fn (ProductVariant $variant): bool => $variant->price !== null && (int) $variant->price > 0
+        );
+
+        if ($firstWithPrice !== null) {
+            return (int) $firstWithPrice->price;
+        }
+
+        return $base;
+    }
+
+    /**
+     * Đồng bộ lại cột da_ban cho các sản phẩm thuộc một đơn hàng (loại trừ đơn chờ/hủy, trừ hàng đã duyệt trả).
+     */
+    public static function syncSoldCountsForOrder(int $orderId): void
+    {
+        if (
+            ! \Illuminate\Support\Facades\Schema::hasTable('san_phams')
+            || ! \Illuminate\Support\Facades\Schema::hasColumn('san_phams', 'da_ban')
+            || ! \Illuminate\Support\Facades\Schema::hasTable('chi_tiet_don_hangs')
+            || ! \Illuminate\Support\Facades\Schema::hasTable('don_hangs')
+        ) {
+            return;
+        }
+
+        $productIds = \Illuminate\Support\Facades\DB::table('chi_tiet_don_hangs')
+            ->where('don_hang_id', $orderId)
+            ->whereNotNull('san_pham_id')
+            ->pluck('san_pham_id')
+            ->map(fn ($id): int => (int) $id)
+            ->unique()
+            ->all();
+
+        foreach ($productIds as $productId) {
+            self::recalculateSoldCount($productId);
+        }
+    }
+
+    public static function recalculateSoldCount(int $productId): int
+    {
+        if (
+            $productId <= 0
+            || ! \Illuminate\Support\Facades\Schema::hasTable('san_phams')
+            || ! \Illuminate\Support\Facades\Schema::hasColumn('san_phams', 'da_ban')
+            || ! \Illuminate\Support\Facades\Schema::hasTable('chi_tiet_don_hangs')
+            || ! \Illuminate\Support\Facades\Schema::hasTable('don_hangs')
+        ) {
+            return 0;
+        }
+
+        $grossSold = (int) \Illuminate\Support\Facades\DB::table('chi_tiet_don_hangs as items')
+            ->join('don_hangs as orders', 'orders.id', '=', 'items.don_hang_id')
+            ->where('items.san_pham_id', $productId)
+            ->where(function ($query): void {
+                $query->whereIn('orders.trang_thai_thanh_toan', [
+                    Order::PAYMENT_PAID,
+                    Order::PAYMENT_PARTIALLY_REFUNDED,
+                ])->orWhereIn('orders.trang_thai', [
+                    Order::STATUS_COMPLETED,
+                    Order::STATUS_PARTIAL_RETURN,
+                ]);
+            })
+            ->where(function ($query): void {
+                $query->whereNull('orders.trang_thai')
+                    ->orWhereNotIn('orders.trang_thai', [
+                        Order::STATUS_CANCELLED,
+                        Order::STATUS_RETURNED,
+                    ]);
+            })
+            ->sum('items.so_luong');
+
+        $returnedQty = 0;
+        if (\Illuminate\Support\Facades\Schema::hasTable('yeu_cau_doi_tras')) {
+            $returnedQty = (int) \Illuminate\Support\Facades\DB::table('yeu_cau_doi_tras as returns')
+                ->join('chi_tiet_don_hangs as items', 'items.id', '=', 'returns.chi_tiet_don_hang_id')
+                ->join('don_hangs as orders', 'orders.id', '=', 'returns.don_hang_id')
+                ->where('items.san_pham_id', $productId)
+                ->where('returns.loai_yeu_cau', ReturnRequest::TYPE_RETURN)
+                ->whereIn('returns.trang_thai', [
+                    ReturnRequest::STATUS_APPROVED,
+                    ReturnRequest::STATUS_AWAITING_RETURN,
+                    ReturnRequest::STATUS_RETURN_RECEIVED,
+                    ReturnRequest::STATUS_INSPECTED,
+                    ReturnRequest::STATUS_REFUNDED,
+                    ReturnRequest::STATUS_COMPLETED,
+                ])
+                ->where(function ($query): void {
+                    $query->whereNull('orders.trang_thai')
+                        ->orWhereNotIn('orders.trang_thai', [
+                            Order::STATUS_CANCELLED,
+                            Order::STATUS_RETURNED,
+                        ]);
+                })
+                ->sum('returns.so_luong');
+        }
+
+        $netSold = max(0, $grossSold - $returnedQty);
+
+        \Illuminate\Support\Facades\DB::table('san_phams')
+            ->where('id', $productId)
+            ->update(['da_ban' => $netSold]);
+
+        return $netSold;
+    }
 }

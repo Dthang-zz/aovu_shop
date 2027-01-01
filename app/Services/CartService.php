@@ -708,10 +708,7 @@ class CartService
                 continue;
             }
 
-            $basePrice = ($variant && $variant->price !== null)
-                ? (int) $variant->price
-                : (int) $product->gia_san_pham;
-            $price = $this->promotionPricing->price($basePrice, $promotions[$product->id] ?? null);
+            $price = $this->promotionPricing->effectiveQuote($product, $promotions[$product->id] ?? null, $variant);
             $lineGross = $price['original_price'] * $quantity;
             $lineDiscount = $price['discount_amount'] * $quantity;
             $lineSubtotal = $price['sale_price'] * $quantity;

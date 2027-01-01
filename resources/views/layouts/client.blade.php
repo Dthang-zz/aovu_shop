@@ -681,7 +681,7 @@
 
 <body>
     <div class="aovu-announce">
-        <span>🚚 <strong>Freeship</strong> cho đơn từ 499.000₫</span>
+        <span>🚚 <strong>Freeship</strong> cho đơn từ {{ number_format(\App\Services\SettingService::int('free_shipping_threshold', \App\Services\CheckoutService::FREE_SHIPPING_THRESHOLD, 0), 0, ',', '.') }}₫</span>
         <span>🔄 Đổi trả linh hoạt trong <strong>7 ngày</strong></span>
         <span>⭐ Tích điểm đổi quà &amp; thanh toán <strong>Ví AOVU</strong></span>
     </div>
@@ -945,7 +945,11 @@
             });
 
             pollNotifications();
-            setInterval(pollNotifications, 20000);
+            setInterval(() => {
+                if (!document.hidden) {
+                    pollNotifications();
+                }
+            }, 30000);
         });
     </script>
     @include('client.partials.canifa-ux')

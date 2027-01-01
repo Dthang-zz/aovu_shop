@@ -299,11 +299,8 @@ class StorefrontController extends Controller
 
         $product->load(['images', 'category']);
         $variants = $product->variants()->where('status', 'active')->orderBy('id')->get();
-        $quote = $pricing->quotes(collect([$product]))[$product->id] ?? [
-            'original_price' => (int) $product->gia_san_pham,
-            'sale_price' => (int) $product->gia_san_pham,
-            'discount_percent' => 0,
-        ];
+        $promotion = $pricing->promotionsFor(collect([$product]))[$product->id] ?? null;
+        $quote = $pricing->effectiveQuote($product, $promotion);
 
         $gallery = collect();
         if (! empty($product->hinh_anh)) {
@@ -341,10 +338,11 @@ class StorefrontController extends Controller
                     $variantAttributes[$attrName][] = $attrVal;
                 }
             }
+            $variantQuote = $pricing->effectiveQuote($product, $promotion, $variant);
             $variantItems[] = [
                 'id' => (int) $variant->id,
                 'attributes' => $attrs,
-                'price' => $variant->price ? (int) $variant->price : (int) $quote['sale_price'],
+                'price' => (int) $variantQuote['sale_price'],
                 'stock' => (int) $variant->stock,
                 'sku' => $variant->sku,
             ];
@@ -373,7 +371,7 @@ class StorefrontController extends Controller
     public function miniCart(CartService $cartService): JsonResponse
     {
         $cart = $cartService->getCart();
-        $threshold = CheckoutService::FREE_SHIPPING_THRESHOLD;
+        $threshold = SettingService::int('free_shipping_threshold', CheckoutService::FREE_SHIPPING_THRESHOLD, 0);
 
         if ($cart === []) {
             return response()->json([
@@ -607,7 +605,7 @@ class StorefrontController extends Controller
             'galleryImages' => $galleryImages,
             'variants' => $variants,
             'variantAttributes' => $variantAttributes,
-            'quote' => $pricing->price((int) $product->gia_san_pham, $promotion),
+            'quote' => $pricing->effectiveQuote($product, $promotion, $variants->first()),
             'reviews' => $reviews,
             'reviewSummary' => $reviewSummary,
             'relatedProducts' => $relatedProducts,
@@ -1201,7 +1199,7 @@ class StorefrontController extends Controller
             'eligibleVouchers' => $eligibleVouchers,
             'autoAppliedVoucher' => $autoAppliedVoucher,
             'savedVoucherCodes' => $savedCodes,
-            'estimatedPoints' => (int) floor(((int) ($quote['total'] ?? 0)) / max(1000, SettingService::int('loyalty_vnd_per_point', 10000, 1000))),
+            'estimatedPoints' => (int) floor(((int) ($quote['total'] ?? 0)) / max(1, SettingService::int('loyalty_vnd_per_point', 10000, 1))),
         ]);
     }
 
@@ -2029,7 +2027,7 @@ class StorefrontController extends Controller
             'shipping_note' => (string) ($quote['shipping_note'] ?? ''),
             'free_shipping_threshold' => (int) ($quote['free_shipping_threshold'] ?? SettingService::int('free_shipping_threshold', CheckoutService::FREE_SHIPPING_THRESHOLD, 0)),
             'total' => (int) ($quote['total'] ?? 0),
-            'estimated_points' => (int) floor(((int) ($quote['total'] ?? 0)) / max(1000, SettingService::int('loyalty_vnd_per_point', 10000, 1000))),
+            'estimated_points' => (int) floor(((int) ($quote['total'] ?? 0)) / max(1, SettingService::int('loyalty_vnd_per_point', 10000, 1))),
         ];
     }
 }

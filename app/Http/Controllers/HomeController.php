@@ -37,34 +37,12 @@ class HomeController extends Controller
 
         // 2. Sản phẩm khuyến mãi: đang giảm giá trực tiếp hoặc có chương trình khuyến mãi hoạt động.
         $allActiveForPromo = Product::query()
-            ->with(['category', 'images'])
+            ->with(['category', 'images', 'variants'])
             ->where('trang_thai', true)
             ->get();
-        $allPromoQuotes = $allActiveForPromo->isNotEmpty()
+        $promoEffectiveQuotes = $allActiveForPromo->isNotEmpty()
             ? $pricing->quotes($allActiveForPromo)
             : [];
-        $promoEffectiveQuotes = [];
-        foreach ($allActiveForPromo as $product) {
-            $quote = $allPromoQuotes[$product->id] ?? [
-                'original_price' => (int) $product->gia_san_pham,
-                'sale_price' => (int) $product->gia_san_pham,
-                'discount_percent' => 0,
-            ];
-            $original = (int) ($quote['original_price'] ?? $product->gia_san_pham);
-            $promoSale = (int) ($quote['sale_price'] ?? $original);
-            $directSale = (int) ($product->gia_khuyen_mai ?? 0);
-            if ($directSale > 0 && $directSale < $promoSale) {
-                $promoSale = $directSale;
-            }
-            $discountPercent = ($original > 0 && $promoSale < $original)
-                ? round((($original - $promoSale) / $original) * 100, 1)
-                : 0;
-            $promoEffectiveQuotes[$product->id] = array_merge($quote, [
-                'original_price' => $original,
-                'sale_price' => $promoSale,
-                'discount_percent' => $discountPercent,
-            ]);
-        }
         $promoProducts = $allActiveForPromo
             ->filter(function (Product $product) use ($promoEffectiveQuotes): bool {
                 $quote = $promoEffectiveQuotes[$product->id] ?? null;
