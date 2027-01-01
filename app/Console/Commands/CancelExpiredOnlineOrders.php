@@ -12,7 +12,7 @@ class CancelExpiredOnlineOrders extends Command
 {
     protected $signature = 'orders:cancel-expired-online {--minutes= : Số phút quá hạn thanh toán online}';
 
-    protected $description = 'Tự động hủy các đơn thanh toán online (VNPay / SePay) quá hạn chưa thanh toán và hoàn tồn kho/voucher.';
+    protected $description = 'Tự động hủy các đơn thanh toán online (VNPay / SePay / MoMo / ZaloPay) quá hạn chưa thanh toán và hoàn tồn kho/voucher.';
 
     public function handle(): int
     {
@@ -26,14 +26,19 @@ class CancelExpiredOnlineOrders extends Command
         $minutes = max(1, $minutes);
         $cutoff = now()->subMinutes($minutes);
 
-        $onlineMethodIds = DB::table('phuong_thuc_thanh_toans')
-            ->get(['id', 'ma_phuong_thuc', 'ten_phuong_thuc'])
-            ->filter(function (object $method): bool {
-                $code = Str::upper(trim((string) ($method->ma_phuong_thuc ?? '')));
-                $name = Str::lower(trim((string) ($method->ten_phuong_thuc ?? '')));
+        $methodColumns = ['id', 'ten_phuong_thuc'];
+        if (Schema::hasColumn('phuong_thuc_thanh_toans', 'ma_phuong_thuc')) {
+            $methodColumns[] = 'ma_phuong_thuc';
+        }
 
-                return in_array($code, ['VNPAY', 'SEPAY'], true)
-                    || Str::contains($name, ['vnpay', 'sepay']);
+        $onlineMethodIds = DB::table('phuong_thuc_thanh_toans')
+            ->get($methodColumns)
+            ->filter(function (object $method): bool {
+                return in_array(
+                    Order::resolvePaymentMethodCode($method),
+                    ['VNPAY', 'SEPAY', 'MOMO', 'ZALOPAY'],
+                    true
+                );
             })
             ->pluck('id')
             ->all();

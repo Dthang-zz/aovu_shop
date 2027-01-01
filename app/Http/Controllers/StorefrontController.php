@@ -14,12 +14,14 @@ use App\Services\AddressBookService;
 use App\Services\CartService;
 use App\Services\CheckoutService;
 use App\Services\GhnShippingService;
+use App\Services\MoMoService;
 use App\Services\ProductRecommendationService;
 use App\Services\PromotionPricingService;
 use App\Services\SePayService;
 use App\Services\SettingService;
 use App\Services\VnPayService;
 use App\Services\WalletService;
+use App\Services\ZaloPayService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\JsonResponse;
@@ -1150,13 +1152,7 @@ class StorefrontController extends Controller
             ->orderBy('id')
             ->get()
             ->filter(function (object $method): bool {
-                $code = Str::upper(trim((string) ($method->ma_phuong_thuc ?? '')));
-                $name = Str::lower(trim((string) ($method->ten_phuong_thuc ?? '')));
-
-                return in_array($code, ['COD', 'WALLET', 'SEPAY'], true)
-                    || ($code === '' && (
-                        Str::contains($name, ['nhận hàng', 'cod', 'ví aovu', 'vi aovu', 'sepay'])
-                    ));
+                return in_array(Order::resolvePaymentMethodCode($method), ['COD', 'WALLET', 'SEPAY', 'MOMO', 'ZALOPAY'], true);
             })
             ->values();
 
@@ -1169,6 +1165,8 @@ class StorefrontController extends Controller
         $ghnWards = $selectedProvinceId > 0 ? $ghnShipping->getWardsNew($selectedProvinceId) : [];
 
         $sePayConfigured = app(SePayService::class)->isConfigured();
+        $momoConfigured = app(MoMoService::class)->isConfigured();
+        $zaloPayConfigured = app(ZaloPayService::class)->isConfigured();
         // Mặc định ưu tiên COD; SePay vẫn hiện để người mua biết phương thức
         // này có sẵn nhưng sẽ bị khóa nếu cửa hàng chưa cấu hình SePay.
         $defaultPaymentMethod = $paymentMethods->first(function (object $method): bool {
@@ -1190,6 +1188,8 @@ class StorefrontController extends Controller
             'paymentMethods' => $paymentMethods,
             'defaultPaymentMethodId' => $defaultPaymentMethod?->id,
             'sePayConfigured' => $sePayConfigured,
+            'momoConfigured' => $momoConfigured,
+            'zaloPayConfigured' => $zaloPayConfigured,
             'voucherCode' => $voucherCode,
             'shippingDestination' => $shippingDestination,
             'ghnConfigured' => $ghnConfigured,
@@ -1657,26 +1657,37 @@ class StorefrontController extends Controller
             ]);
         }
 
-        $paymentMethodCode = Str::upper(trim((string) ($paymentMethod->ma_phuong_thuc ?? '')));
-        $paymentMethodName = Str::lower((string) ($paymentMethod->ten_phuong_thuc ?? ''));
-        $isCOD = $paymentMethodCode === 'COD'
-            || ($paymentMethodCode === '' && Str::contains($paymentMethodName, ['cod', 'nhận hàng']));
-        $isWallet = $paymentMethodCode === 'WALLET'
-            || ($paymentMethodCode === '' && Str::contains($paymentMethodName, ['ví aovu', 'vi aovu', 'ví điện tử']));
-        $isSePay = $paymentMethodCode === 'SEPAY'
-            || ($paymentMethodCode === '' && Str::contains($paymentMethodName, 'sepay'));
-        $isVnPay = $paymentMethodCode === 'VNPAY'
-            || ($paymentMethodCode === '' && Str::contains($paymentMethodName, 'vnpay'));
+        $resolvedCode = Order::resolvePaymentMethodCode($paymentMethod);
+        $isCOD = $resolvedCode === 'COD';
+        $isWallet = $resolvedCode === 'WALLET';
+        $isSePay = $resolvedCode === 'SEPAY';
+        $isVnPay = $resolvedCode === 'VNPAY';
+        $isMoMo = $resolvedCode === 'MOMO';
+        $isZaloPay = $resolvedCode === 'ZALOPAY';
 
-        if (! $isCOD && ! $isWallet && ! $isSePay && ! $isVnPay) {
+        if (! $isCOD && ! $isWallet && ! $isSePay && ! $isVnPay && ! $isMoMo && ! $isZaloPay) {
             throw ValidationException::withMessages([
-                'phuong_thuc_thanh_toan_id' => 'Checkout chỉ hỗ trợ COD, Ví AOVU, VNPay hoặc thanh toán online qua SePay.',
+                'phuong_thuc_thanh_toan_id' => 'Checkout chỉ hỗ trợ COD, Ví AOVU, SePay, VNPay, MoMo hoặc ZaloPay.',
             ]);
         }
 
         if ($isVnPay && ! $vnPayService->isConfigured()) {
             throw ValidationException::withMessages([
                 'phuong_thuc_thanh_toan_id' => 'VNPay chưa được cấu hình đầy đủ.',
+            ]);
+        }
+
+        $moMoService = app(MoMoService::class);
+        if ($isMoMo && ! $moMoService->isConfigured()) {
+            throw ValidationException::withMessages([
+                'phuong_thuc_thanh_toan_id' => 'MoMo Sandbox chưa được cấu hình đầy đủ.',
+            ]);
+        }
+
+        $zaloPayService = app(ZaloPayService::class);
+        if ($isZaloPay && ! $zaloPayService->isConfigured()) {
+            throw ValidationException::withMessages([
+                'phuong_thuc_thanh_toan_id' => 'ZaloPay Sandbox chưa được cấu hình đầy đủ.',
             ]);
         }
 
@@ -1746,6 +1757,42 @@ class StorefrontController extends Controller
                 (int) round((float) $confirmation['total']),
                 (string) ($request->ip() ?: '127.0.0.1')
             );
+
+            return redirect()->away($paymentUrl);
+        }
+
+        if ($isMoMo) {
+            try {
+                $paymentUrl = $moMoService->createPaymentUrl(
+                    (string) $confirmation['order_code'],
+                    (int) round((float) $confirmation['total'])
+                );
+            } catch (ValidationException $exception) {
+                $checkout->cancelUnpaidOrder(
+                    (string) $confirmation['order_code'],
+                    auth()->check() ? (int) auth()->id() : null
+                );
+                throw $exception;
+            }
+
+            return redirect()->away($paymentUrl);
+        }
+
+        if ($isZaloPay) {
+            try {
+                $appUser = Auth::check() ? 'aovu_user_'.Auth::id() : 'aovu_guest';
+                $paymentUrl = $zaloPayService->createPaymentUrl(
+                    (string) $confirmation['order_code'],
+                    (int) round((float) $confirmation['total']),
+                    $appUser
+                );
+            } catch (ValidationException $exception) {
+                $checkout->cancelUnpaidOrder(
+                    (string) $confirmation['order_code'],
+                    auth()->check() ? (int) auth()->id() : null
+                );
+                throw $exception;
+            }
 
             return redirect()->away($paymentUrl);
         }
@@ -1834,6 +1881,127 @@ class StorefrontController extends Controller
             'RspCode' => (string) ($result['rsp_code'] ?? '99'),
             'Message' => (string) ($result['message'] ?? 'Unknown error'),
         ]);
+    }
+
+    /**
+     * Callback trình duyệt khách quay về từ MoMo Sandbox (Return URL).
+     */
+    public function momoReturn(
+        Request $request,
+        CheckoutService $checkout,
+        MoMoService $moMoService
+    ): View|RedirectResponse|JsonResponse|Response {
+        $result = $checkout->handleMoMoCallback($request->query(), $moMoService);
+
+        return $this->respondOnlineGatewayReturn(
+            $request,
+            $result,
+            'Thanh toán trực tuyến qua MoMo'
+        );
+    }
+
+    /**
+     * Webhook IPN từ MoMo Sandbox (Server-to-Server POST).
+     */
+    public function momoIpn(
+        Request $request,
+        CheckoutService $checkout,
+        MoMoService $moMoService
+    ): JsonResponse {
+        $result = $checkout->handleMoMoCallback($request->all(), $moMoService);
+        $status = (string) ($result['status'] ?? 'invalid_signature');
+        $resultCode = in_array($status, ['paid', 'already_paid', 'order_cancelled'], true) ? 0 : 1;
+
+        return response()->json([
+            'resultCode' => $resultCode,
+            'message' => (string) ($result['message'] ?? 'Unknown error'),
+        ]);
+    }
+
+    /**
+     * Callback trình duyệt khách quay về từ ZaloPay Sandbox (Redirect URL).
+     */
+    public function zaloPayReturn(
+        Request $request,
+        CheckoutService $checkout,
+        ZaloPayService $zaloPayService
+    ): View|RedirectResponse|JsonResponse|Response {
+        $result = $checkout->handleZaloPayReturn($request->query(), $zaloPayService);
+
+        return $this->respondOnlineGatewayReturn(
+            $request,
+            $result,
+            'Thanh toán trực tuyến qua ZaloPay'
+        );
+    }
+
+    /**
+     * Webhook Callback từ ZaloPay Sandbox (Server-to-Server POST).
+     */
+    public function zaloPayCallback(
+        Request $request,
+        CheckoutService $checkout,
+        ZaloPayService $zaloPayService
+    ): JsonResponse {
+        $result = $checkout->handleZaloPayCallback($request->all(), $zaloPayService);
+        $status = (string) ($result['status'] ?? 'invalid_signature');
+        $returnCode = match (true) {
+            in_array($status, ['paid', 'already_paid', 'order_cancelled'], true) => 1,
+            $status === 'invalid_signature' => -1,
+            default => 0,
+        };
+
+        return response()->json([
+            'return_code' => $returnCode,
+            'return_message' => (string) ($result['message'] ?? 'Unknown error'),
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $result
+     */
+    private function respondOnlineGatewayReturn(
+        Request $request,
+        array $result,
+        string $paymentMethodLabel
+    ): View|RedirectResponse|JsonResponse|Response {
+        $status = (string) ($result['status'] ?? 'invalid_signature');
+        $order = $result['order'] ?? null;
+
+        if (in_array($status, ['paid', 'already_paid'], true) && $order !== null) {
+            Session::put('last_order_confirmation', [
+                'order_code' => (string) $order->ma_don_hang,
+                'subtotal' => max(0, (int) ($order->tien_hang ?? 0) - (int) ($order->tien_giam_khuyen_mai ?? 0)),
+                'shipping_fee' => (int) ($order->phi_van_chuyen ?? 0),
+                'total_discount' => (int) ($order->tien_giam ?? 0),
+                'total' => (int) round((float) ($order->tong_tien ?? 0)),
+                'payment_method' => $paymentMethodLabel,
+                'payment_status_label' => 'Đã thanh toán',
+            ]);
+
+            return redirect()
+                ->route('shop.checkout.success')
+                ->with('success', (string) ($result['message'] ?? 'Thanh toán thành công.'));
+        }
+
+        $isRejected = in_array($status, ['invalid_signature', 'order_not_found', 'amount_mismatch'], true);
+        $httpCode = $isRejected ? 400 : 200;
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => false,
+                'status' => $status,
+                'code' => $result['rsp_code'] ?? '99',
+                'message' => $result['message'] ?? 'Giao dịch thanh toán không thành công.',
+            ], $httpCode);
+        }
+
+        return response()->view('storefront.checkout-vnpay-failed', [
+            'status' => $status,
+            'message' => (string) ($result['message'] ?? 'Giao dịch thanh toán chưa hoàn tất.'),
+            'order' => $isRejected ? null : $order,
+            'canRetryOrCancel' => false,
+        ], $httpCode);
     }
 
     /**

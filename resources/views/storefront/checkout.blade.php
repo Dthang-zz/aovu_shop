@@ -562,14 +562,17 @@
 
                         @forelse ($paymentMethods as $method)
                             @php
-                                $methodCode = \Illuminate\Support\Str::upper(trim((string) ($method->ma_phuong_thuc ?? '')));
-                                $methodNameLower = \Illuminate\Support\Str::lower((string) ($method->ten_phuong_thuc ?? ''));
-                                $isSePayMethod = $methodCode === 'SEPAY' || ($methodCode === '' && \Illuminate\Support\Str::contains($methodNameLower, 'sepay'));
-                                $isWalletMethod = $methodCode === 'WALLET' || ($methodCode === '' && \Illuminate\Support\Str::contains($methodNameLower, ['ví aovu', 'vi aovu', 'ví điện tử']));
-                                $isCODMethod = $methodCode === 'COD' || ($methodCode === '' && \Illuminate\Support\Str::contains($methodNameLower, ['cod', 'nhận hàng']));
-                                $methodDisabled = $isSePayMethod && (empty($sePayConfigured) || !auth()->check());
+                                $resolvedCode = \App\Models\Order::resolvePaymentMethodCode($method);
+                                $isSePayMethod = $resolvedCode === 'SEPAY';
+                                $isMoMoMethod = $resolvedCode === 'MOMO';
+                                $isZaloPayMethod = $resolvedCode === 'ZALOPAY';
+                                $isWalletMethod = $resolvedCode === 'WALLET';
+                                $isCODMethod = $resolvedCode === 'COD';
+                                $methodDisabled = ($isSePayMethod && (empty($sePayConfigured) || !auth()->check()))
+                                    || ($isMoMoMethod && empty($momoConfigured))
+                                    || ($isZaloPayMethod && empty($zaloPayConfigured));
                             @endphp
-                            @continue(! $isSePayMethod && ! $isWalletMethod && ! $isCODMethod)
+                            @continue(! $isSePayMethod && ! $isMoMoMethod && ! $isZaloPayMethod && ! $isWalletMethod && ! $isCODMethod)
                             <label class="checkout-payment-option" style="{{ $methodDisabled ? 'opacity:.55;cursor:not-allowed;' : '' }}">
                                 <input type="radio" class="checkout-payment-method" name="phuong_thuc_thanh_toan_id"
                                     value="{{ $method->id }}"
@@ -583,8 +586,14 @@
                                             Thanh toán khi nhận hàng (COD)
                                         @elseif ($isWalletMethod)
                                             Thanh toán bằng Ví AOVU
-                                        @else
+                                        @elseif ($isSePayMethod)
                                             Thanh toán online qua SePay
+                                        @elseif ($isMoMoMethod)
+                                            Thanh toán online qua ví MoMo
+                                        @elseif ($isZaloPayMethod)
+                                            Thanh toán online qua ZaloPay
+                                        @else
+                                            {{ $method->ten_phuong_thuc ?? 'Phương thức thanh toán' }}
                                         @endif
                                     </strong>
                                     <small>
@@ -596,10 +605,24 @@
                                             @else
                                                 Đăng nhập để thanh toán bằng số dư Ví AOVU.
                                             @endif
-                                        @elseif ($methodDisabled)
-                                            SePay chưa được cấu hình hoặc bạn chưa đăng nhập. Phương thức sẽ khả dụng sau khi hoàn tất cấu hình.
-                                        @else
-                                            Quét mã VietQR; SePay tự động xác nhận khi nhận được giao dịch hợp lệ.
+                                        @elseif ($isSePayMethod)
+                                            @if ($methodDisabled)
+                                                SePay chưa được cấu hình hoặc bạn chưa đăng nhập. Phương thức sẽ khả dụng sau khi hoàn tất cấu hình.
+                                            @else
+                                                Quét mã VietQR; SePay tự động xác nhận khi nhận được giao dịch hợp lệ.
+                                            @endif
+                                        @elseif ($isMoMoMethod)
+                                            @if ($methodDisabled)
+                                                MoMo Sandbox chưa được cấu hình (MOMO_PARTNER_CODE, MOMO_ACCESS_KEY, MOMO_SECRET_KEY trong .env).
+                                            @else
+                                                Thanh toán nhanh qua ví MoMo Sandbox (QR / Ví MoMo / ATM).
+                                            @endif
+                                        @elseif ($isZaloPayMethod)
+                                            @if ($methodDisabled)
+                                                ZaloPay Sandbox chưa được cấu hình (ZALOPAY_APP_ID, ZALOPAY_KEY1, ZALOPAY_KEY2 trong .env).
+                                            @else
+                                                Thanh toán nhanh qua cổng ZaloPay Sandbox (QR / Thẻ / Ví ZaloPay).
+                                            @endif
                                         @endif
                                     </small>
                                 </span>
@@ -841,7 +864,7 @@
                             </p>
 
                             <button type="submit" class="checkout-submit"
-                                {{ count($lines) === 0 || $paymentMethods->isEmpty() || $savedAddresses->isEmpty() ? 'disabled' : '' }}>
+                                {{ count($lines) === 0 || $paymentMethods->isEmpty() ? 'disabled' : '' }}>
                                 XÁC NHẬN ĐẶT HÀNG
                             </button>
 

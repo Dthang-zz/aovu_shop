@@ -130,6 +130,40 @@ class Order extends Model
         };
     }
 
+    public static function resolvePaymentMethodCode(?object $method): string
+    {
+        if ($method === null) {
+            return '';
+        }
+
+        $rawCode = \Illuminate\Support\Str::upper(trim((string) (
+            $method->ma_phuong_thuc
+            ?? $method->code
+            ?? $method->slug
+            ?? ''
+        )));
+
+        if (in_array($rawCode, ['COD', 'WALLET', 'SEPAY', 'VNPAY', 'MOMO', 'ZALOPAY', 'BANK_TRANSFER'], true)) {
+            return $rawCode;
+        }
+
+        $name = \Illuminate\Support\Str::lower(trim((string) ($method->ten_phuong_thuc ?? '')));
+        if ($name === '') {
+            return $rawCode;
+        }
+
+        return match (true) {
+            \Illuminate\Support\Str::contains($name, ['cod', 'nhận hàng']) => 'COD',
+            \Illuminate\Support\Str::contains($name, ['ví aovu', 'vi aovu', 'ví điện tử']) => 'WALLET',
+            \Illuminate\Support\Str::contains($name, 'sepay') => 'SEPAY',
+            \Illuminate\Support\Str::contains($name, 'vnpay') => 'VNPAY',
+            \Illuminate\Support\Str::contains($name, 'momo') => 'MOMO',
+            \Illuminate\Support\Str::contains($name, 'zalopay') => 'ZALOPAY',
+            \Illuminate\Support\Str::contains($name, ['chuyển khoản', 'ngân hàng', 'vietqr']) => 'BANK_TRANSFER',
+            default => $rawCode,
+        };
+    }
+
     public static function isOnlinePrepaidMethod(?int $paymentMethodId): bool
     {
         if ($paymentMethodId === null || ! \Illuminate\Support\Facades\Schema::hasTable('phuong_thuc_thanh_toans')) {

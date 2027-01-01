@@ -206,6 +206,14 @@ Route::post('/checkout/vnpay/{orderCode}/retry', [StorefrontController::class, '
 Route::post('/checkout/vnpay/{orderCode}/cancel', [StorefrontController::class, 'cancelVnPay'])
     ->middleware('throttle:15,1')
     ->name('shop.checkout.vnpay.cancel');
+Route::get('/checkout/momo/return', [StorefrontController::class, 'momoReturn'])
+    ->name('shop.checkout.momo.return');
+Route::post('/checkout/momo/ipn', [StorefrontController::class, 'momoIpn'])
+    ->name('shop.checkout.momo.ipn');
+Route::get('/checkout/zalopay/return', [StorefrontController::class, 'zaloPayReturn'])
+    ->name('shop.checkout.zalopay.return');
+Route::post('/checkout/zalopay/callback', [StorefrontController::class, 'zaloPayCallback'])
+    ->name('shop.checkout.zalopay.callback');
 Route::get('/checkout/success', [StorefrontController::class, 'orderConfirmation'])->name('shop.checkout.success');
 
 Route::get('/support-chat', [SupportChatController::class, 'index'])

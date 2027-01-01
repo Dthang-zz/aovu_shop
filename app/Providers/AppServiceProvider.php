@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Session;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
@@ -30,6 +31,13 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        if (
+            request()->header('X-Forwarded-Proto') === 'https'
+            || str_contains((string) request()->getHost(), 'ngrok')
+        ) {
+            URL::forceScheme('https');
+        }
+
         Paginator::useBootstrapFour();
 
         View::composer('layouts.admin', function ($view): void {
