@@ -117,16 +117,37 @@ class DashboardTest extends TestCase
     public function test_dashboard_subtracts_refunds_in_the_period_from_net_revenue(): void
     {
         $this->travelTo('2026-11-03 12:00:00');
-        DB::table('don_hangs')->insert([
+        $paidOrderId = DB::table('don_hangs')->insertGetId([
             'ma_don_hang' => 'ORD-PAID',
             'ngay_dat' => '2026-11-02 10:00:00',
             'tong_tien' => 800000,
-            'trang_thai_thanh_toan' => 1,
-            'trang_thai' => 3,
+            'trang_thai_thanh_toan' => 3,
+            'trang_thai' => 5,
+        ]);
+        $oldOrderId = DB::table('don_hangs')->insertGetId([
+            'ma_don_hang' => 'ORD-OLD',
+            'ngay_dat' => '2026-10-01 08:00:00',
+            'tong_tien' => 300000,
+            'trang_thai_thanh_toan' => 3,
+            'trang_thai' => 5,
+        ]);
+        $ret1 = DB::table('yeu_cau_doi_tras')->insertGetId([
+            'don_hang_id' => $paidOrderId,
+            'loai_yeu_cau' => 2,
+            'so_luong' => 1,
+            'trang_thai' => 5,
+            'ngay_tao' => '2026-11-03 08:00:00',
+        ]);
+        $ret2 = DB::table('yeu_cau_doi_tras')->insertGetId([
+            'don_hang_id' => $oldOrderId,
+            'loai_yeu_cau' => 2,
+            'so_luong' => 1,
+            'trang_thai' => 5,
+            'ngay_tao' => '2026-10-01 08:00:00',
         ]);
         DB::table('support_return_workflows')->insert([
-            ['return_request_id' => 1, 'refund_amount' => 200000, 'refunded_at' => '2026-11-03 09:00:00'],
-            ['return_request_id' => 2, 'refund_amount' => 90000, 'refunded_at' => '2026-10-01 09:00:00'],
+            ['return_request_id' => $ret1, 'refund_amount' => 200000, 'refunded_at' => '2026-11-03 09:00:00'],
+            ['return_request_id' => $ret2, 'refund_amount' => 90000, 'refunded_at' => '2026-10-01 09:00:00'],
         ]);
 
         $this->get(route('admin.dashboard'))

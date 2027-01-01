@@ -26,6 +26,8 @@ class Order extends Model
 
     public const PAYMENT_REFUNDED = 2;
 
+    public const PAYMENT_PARTIALLY_REFUNDED = 3;
+
     protected $table = 'don_hangs';
 
     public $timestamps = false;
@@ -34,6 +36,7 @@ class Order extends Model
         'trang_thai',
         'trang_thai_thanh_toan',
         'ngay_hoan_thanh',
+        'ngay_thanh_toan',
     ];
 
     protected function casts(): array
@@ -42,6 +45,7 @@ class Order extends Model
             'tai_khoan_id' => 'integer',
             'ngay_dat' => 'datetime',
             'ngay_hoan_thanh' => 'datetime',
+            'ngay_thanh_toan' => 'datetime',
             'tien_hang' => 'float',
             'phi_van_chuyen' => 'float',
             'tien_giam' => 'float',
@@ -111,7 +115,56 @@ class Order extends Model
             self::PAYMENT_UNPAID => 'Chưa thanh toán',
             self::PAYMENT_PAID => 'Đã thanh toán',
             self::PAYMENT_REFUNDED => 'Đã hoàn tiền',
+            self::PAYMENT_PARTIALLY_REFUNDED => 'Hoàn tiền một phần',
             default => 'Không xác định',
         };
+    }
+
+    public static function paymentStatusBadge(?int $status): string
+    {
+        return match ($status) {
+            self::PAYMENT_PAID => 'success',
+            self::PAYMENT_PARTIALLY_REFUNDED => 'info',
+            self::PAYMENT_REFUNDED => 'secondary',
+            default => 'warning',
+        };
+    }
+
+    public static function isOnlinePrepaidMethod(?int $paymentMethodId): bool
+    {
+        if ($paymentMethodId === null || ! \Illuminate\Support\Facades\Schema::hasTable('phuong_thuc_thanh_toans')) {
+            return false;
+        }
+
+        $method = \Illuminate\Support\Facades\DB::table('phuong_thuc_thanh_toans')
+            ->where('id', $paymentMethodId)
+            ->first(['ma_phuong_thuc', 'ten_phuong_thuc']);
+
+        if ($method === null) {
+            return false;
+        }
+
+        $code = \Illuminate\Support\Str::upper(trim((string) ($method->ma_phuong_thuc ?? '')));
+        $name = \Illuminate\Support\Str::lower(trim((string) ($method->ten_phuong_thuc ?? '')));
+
+        if ($code === 'COD' || \Illuminate\Support\Str::contains($name, ['cod', 'khi nhận hàng'])) {
+            return false;
+        }
+
+        if (in_array($code, ['SEPAY', 'VNPAY', 'MOMO', 'ZALOPAY', 'WALLET', 'BANK_TRANSFER'], true)) {
+            return true;
+        }
+
+        return \Illuminate\Support\Str::contains($name, [
+            'sepay',
+            'vnpay',
+            'momo',
+            'zalopay',
+            'ví aovu',
+            'vi aovu',
+            'chuyển khoản',
+            'ngân hàng',
+            'trực tuyến',
+        ]);
     }
 }

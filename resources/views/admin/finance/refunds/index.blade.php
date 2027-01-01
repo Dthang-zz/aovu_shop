@@ -182,6 +182,13 @@
                             của phiếu <strong>#DT-{{ str_pad((string) $refund->id, 6, '0', STR_PAD_LEFT) }}</strong>.
                         </p>
                         <div class="form-group">
+                            <label for="refund-method-{{ $refund->id }}">Hình thức hoàn tiền <span class="text-danger">*</span></label>
+                            <select id="refund-method-{{ $refund->id }}" name="refund_method" class="form-control">
+                                <option value="manual_bank_transfer">Chuyển khoản ngân hàng (thủ công)</option>
+                                <option value="wallet">Hoàn vào Ví AOVU (ví nội bộ)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
                             <label for="refund-amount-{{ $refund->id }}">Số tiền đã chuyển <span class="text-danger">*</span></label>
                             <input id="refund-amount-{{ $refund->id }}" name="refund_amount" type="number" min="1" max="{{ $refund->refundable_amount }}"
                                 value="{{ old('refund_amount', $refund->refundable_amount) }}" required class="form-control" inputmode="numeric">
@@ -238,8 +245,14 @@
                             <td>{{ $refund->refund_amount !== null ? number_format($refund->refund_amount, 0, ',', '.').' ₫' : '—' }}</td>
                             <td>{{ $refund->refund_reference ?: '—' }}</td>
                             <td>
-                                <span class="badge badge-{{ $refund->refund_method === 'manual_bank_transfer' ? 'success' : 'secondary' }}">
-                                    {{ $refund->refund_method === 'manual_bank_transfer' ? 'Đã xác nhận thủ công' : 'Đã ghi nhận' }}
+                                <span class="badge badge-{{ $refund->refund_method === 'wallet' ? 'info' : (in_array($refund->refund_method, ['manual_bank_transfer', 'bank_transfer'], true) ? 'success' : 'secondary') }}">
+                                    @if ($refund->refund_method === 'wallet')
+                                        Hoàn vào Ví AOVU
+                                    @elseif (in_array($refund->refund_method, ['manual_bank_transfer', 'bank_transfer'], true))
+                                        Chuyển khoản ngân hàng
+                                    @else
+                                        Đã ghi nhận
+                                    @endif
                                 </span>
                             </td>
                         </tr>

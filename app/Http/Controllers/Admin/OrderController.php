@@ -176,31 +176,53 @@ class OrderController extends Controller
                 ]);
             }
 
+            $isOnlinePrepaid = Order::isOnlinePrepaidMethod(
+                $record->phuong_thuc_thanh_toan_id ? (int) $record->phuong_thuc_thanh_toan_id : null
+            );
+
+            if ($isOnlinePrepaid
+                && (int) $record->trang_thai_thanh_toan !== Order::PAYMENT_PAID
+                && in_array($targetStatus, [Order::STATUS_PROCESSING, Order::STATUS_SHIPPING, Order::STATUS_COMPLETED], true)) {
+                throw ValidationException::withMessages([
+                    'trang_thai' => 'Đơn hàng thanh toán online chưa được thanh toán, không thể chuyển sang trạng thái xử lý, giao hàng hoặc hoàn thành.',
+                ]);
+            }
+
             $changes = ['trang_thai' => $targetStatus];
 
             if ($targetStatus === Order::STATUS_COMPLETED) {
+                $now = now();
                 if (Schema::hasColumn('don_hangs', 'ngay_hoan_thanh')) {
-                    $changes['ngay_hoan_thanh'] = now();
+                    $changes['ngay_hoan_thanh'] = $now;
                 }
 
-                if ((int) $record->trang_thai_thanh_toan !== Order::PAYMENT_PAID) {
-                    $changes['trang_thai_thanh_toan'] = Order::PAYMENT_PAID;
+                if (! $isOnlinePrepaid) {
+                    if ((int) $record->trang_thai_thanh_toan !== Order::PAYMENT_PAID) {
+                        $changes['trang_thai_thanh_toan'] = Order::PAYMENT_PAID;
+                    }
+                    if (Schema::hasColumn('don_hangs', 'ngay_thanh_toan')) {
+                        $changes['ngay_thanh_toan'] = $record->ngay_thanh_toan ?? $now;
+                    }
                 }
             }
 
             if ($targetStatus === Order::STATUS_CANCELLED) {
-                $this->restockCancelledOrder($record->getKey());
+                app(CustomerOrderService::class)->restoreResourcesForCancelledOrder($record);
 
                 if ((int) $record->trang_thai_thanh_toan === Order::PAYMENT_PAID
                     && ! empty($record->tai_khoan_id)
                     && (int) $record->tong_tien > 0) {
-                    app(WalletService::class)->refundOrderIfEligible(
+                    $refundTx = app(WalletService::class)->refundOrderIfEligible(
                         accountId: (int) $record->tai_khoan_id,
                         orderId: (int) $record->getKey(),
                         amount: (int) $record->tong_tien,
                         orderCode: (string) ($record->ma_don_hang ?? '#'.$record->getKey()),
                         reason: 'Quản trị viên hủy đơn'
                     );
+
+                    if ($refundTx !== null) {
+                        $changes['trang_thai_thanh_toan'] = Order::PAYMENT_REFUNDED;
+                    }
                 }
             }
 

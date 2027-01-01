@@ -440,7 +440,7 @@
                 </section>
 
                 {{-- Đổi / Trả từng sản phẩm & Hoàn tiền vào Ví --}}
-                @if (!empty($canRequestReturn) || ($returnRequests ?? collect())->isNotEmpty())
+                @if (!empty($canRequestReturn) || ($returnRequests ?? collect())->isNotEmpty() || (in_array((int) $order->trang_thai, [\App\Models\Order::STATUS_COMPLETED, \App\Models\Order::STATUS_PARTIAL_RETURN], true) && ! ($isWithinReturnWindow ?? true)))
                     <section class="detail-panel" aria-labelledby="order-return-heading">
                         <h2 id="order-return-heading" class="detail-panel-title">
                             <i class="fas fa-undo-alt text-muted"></i>
@@ -520,6 +520,10 @@
                                     <i class="fas fa-paper-plane mr-1"></i> Gửi yêu cầu Đổi / Trả
                                 </button>
                             </form>
+                        @elseif (in_array((int) $order->trang_thai, [\App\Models\Order::STATUS_COMPLETED, \App\Models\Order::STATUS_PARTIAL_RETURN], true) && ! ($isWithinReturnWindow ?? true))
+                            <div class="alert alert-secondary small mb-0">
+                                <i class="fas fa-clock mr-1"></i> Đã quá thời hạn 7 ngày kể từ khi hoàn thành đơn hàng nên không thể gửi yêu cầu đổi/trả mới.
+                            </div>
                         @endif
                     </section>
                 @endif

@@ -850,6 +850,7 @@ class ClientExtensionsTest extends TestCase
 
         $this->actingAs($admin)
             ->post(route('admin.finance.refunds.confirm-manual-payment', $returnRequest->id), [
+                'refund_method' => 'wallet',
                 'refund_amount' => 250000,
                 'refund_reference' => 'RF-TEST-250K',
                 'confirmed' => '1',

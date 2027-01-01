@@ -48,6 +48,8 @@
                         <option value="">Mọi thanh toán</option>
                         <option value="0" @selected(request('payment_status') === '0')>Chưa thanh toán</option>
                         <option value="1" @selected(request('payment_status') === '1')>Đã thanh toán</option>
+                        <option value="3" @selected(request('payment_status') === '3')>Hoàn tiền một phần</option>
+                        <option value="2" @selected(request('payment_status') === '2')>Đã hoàn tiền</option>
                     </select>
                     <input type="date" name="from" value="{{ request('from') }}" class="form-control form-control-sm mr-2 mb-1" style="max-width: 140px" aria-label="Từ ngày">
                     <input type="date" name="to" value="{{ request('to') }}" class="form-control form-control-sm mr-2 mb-1" style="max-width: 140px" aria-label="Đến ngày">

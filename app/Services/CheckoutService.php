@@ -579,6 +579,23 @@ class CheckoutService
             }
 
             if ((int) $order->trang_thai === Order::STATUS_CANCELLED) {
+                if ($verified['is_success']) {
+                    Log::warning('VNPay late payment callback received for cancelled order.', [
+                        'order_code' => $order->ma_don_hang,
+                        'transaction_no' => $verified['transaction_no'],
+                    ]);
+
+                    if (Schema::hasTable('lich_su_trang_thai_don_hangs')) {
+                        DB::table('lich_su_trang_thai_don_hangs')->insert([
+                            'don_hang_id' => $order->id,
+                            'trang_thai' => Order::STATUS_CANCELLED,
+                            'ghi_chu' => 'Cảnh báo: Nhận callback VNPay thành công sau khi đơn đã hủy — cần đối soát hoàn tiền thủ công.',
+                            'nguoi_cap_nhat_id' => null,
+                            'ngay_cap_nhat' => now(),
+                        ]);
+                    }
+                }
+
                 return [
                     'status' => 'order_cancelled',
                     'rsp_code' => '02',

@@ -184,8 +184,11 @@ class ReturnRequest extends Model
     {
         $completedAt = self::orderCompletedAt($order);
 
-        return $completedAt === null
-            || $completedAt->copy()->addDays(self::RETURN_WINDOW_DAYS)->endOfDay()->gte(now());
+        if ($completedAt === null) {
+            return false;
+        }
+
+        return now()->lte($completedAt->copy()->addDays(self::RETURN_WINDOW_DAYS)->endOfDay());
     }
 
     /**
@@ -225,7 +228,7 @@ class ReturnRequest extends Model
             return;
         }
 
-        $order = DB::table('don_hangs')->where('id', $orderId)->first(['id', 'trang_thai', 'trang_thai_thanh_toan']);
+        $order = DB::table('don_hangs')->where('id', $orderId)->first(['id', 'trang_thai', 'trang_thai_thanh_toan', 'tong_tien']);
         if ($order === null) {
             return;
         }
@@ -252,15 +255,33 @@ class ReturnRequest extends Model
             ? Order::STATUS_RETURNED
             : Order::STATUS_PARTIAL_RETURN;
 
+        $paidAmount = (int) round((float) ($order->tong_tien ?? 0));
+        $refundedAmount = Schema::hasTable('support_return_workflows')
+            ? (int) DB::table('support_return_workflows as workflow')
+                ->join('yeu_cau_doi_tras as returns', 'returns.id', '=', 'workflow.return_request_id')
+                ->where('returns.don_hang_id', $orderId)
+                ->where('returns.loai_yeu_cau', self::TYPE_RETURN)
+                ->whereNotNull('workflow.refunded_at')
+                ->sum('workflow.refund_amount')
+            : 0;
+
+        $targetPaymentStatus = (int) $order->trang_thai_thanh_toan;
+        if ($refundedAmount > 0 && $paidAmount > 0) {
+            $targetPaymentStatus = $refundedAmount >= $paidAmount
+                ? Order::PAYMENT_REFUNDED
+                : Order::PAYMENT_PARTIALLY_REFUNDED;
+        } elseif ($refundedAmount > 0 && $paidAmount === 0) {
+            $targetPaymentStatus = Order::PAYMENT_REFUNDED;
+        }
+
         $updates = [];
         if ((int) $order->trang_thai !== $targetStatus) {
             $updates['trang_thai'] = $targetStatus;
         }
 
-        if ($targetStatus === Order::STATUS_RETURNED
-            && Schema::hasColumn('don_hangs', 'trang_thai_thanh_toan')
-            && (int) $order->trang_thai_thanh_toan !== Order::PAYMENT_REFUNDED) {
-            $updates['trang_thai_thanh_toan'] = Order::PAYMENT_REFUNDED;
+        if (Schema::hasColumn('don_hangs', 'trang_thai_thanh_toan')
+            && (int) $order->trang_thai_thanh_toan !== $targetPaymentStatus) {
+            $updates['trang_thai_thanh_toan'] = $targetPaymentStatus;
         }
 
         if ($updates !== []) {
