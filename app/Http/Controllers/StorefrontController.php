@@ -17,6 +17,7 @@ use App\Services\GhnShippingService;
 use App\Services\ProductRecommendationService;
 use App\Services\PromotionPricingService;
 use App\Services\SePayService;
+use App\Services\SettingService;
 use App\Services\VnPayService;
 use App\Services\WalletService;
 use Illuminate\Contracts\View\View;
@@ -507,9 +508,6 @@ class StorefrontController extends Controller
             $hasReviewStatus = Schema::hasColumn('danh_gias', 'trang_thai');
 
             $summaryQuery = DB::table('danh_gias')->where('san_pham_id', $product->id);
-            if ($hasReviewStatus) {
-                $summaryQuery->where(fn ($q) => $q->whereNull('trang_thai')->orWhere('trang_thai', 1));
-            }
             $reviewSummary = $summaryQuery
                 ->selectRaw('COUNT(*) as total, AVG(so_sao) as average_rating')
                 ->first();
@@ -534,10 +532,6 @@ class StorefrontController extends Controller
             $reviewQuery = DB::table('danh_gias as reviews')
                 ->leftJoin('tai_khoans as accounts', 'accounts.id', '=', 'reviews.tai_khoan_id')
                 ->where('reviews.san_pham_id', $product->id);
-
-            if ($hasReviewStatus) {
-                $reviewQuery->where(fn ($q) => $q->whereNull('reviews.trang_thai')->orWhere('reviews.trang_thai', 1));
-            }
 
             if (Schema::hasTable('chi_tiet_don_hangs')) {
                 $reviewQuery->leftJoin('chi_tiet_don_hangs as order_items', 'order_items.id', '=', 'reviews.chi_tiet_don_hang_id');
@@ -1073,10 +1067,6 @@ class StorefrontController extends Controller
         GhnShippingService $ghnShipping,
         AddressBookService $addressBook
     ): View|RedirectResponse {
-        if (! Auth::check()) {
-            return redirect()->route('login')->with('info', 'Vui lòng đăng nhập để chọn địa chỉ giao hàng đã lưu.');
-        }
-
         $cart = $cartService->getCart();
 
         if ($cart === []) {
@@ -1211,7 +1201,7 @@ class StorefrontController extends Controller
             'eligibleVouchers' => $eligibleVouchers,
             'autoAppliedVoucher' => $autoAppliedVoucher,
             'savedVoucherCodes' => $savedCodes,
-            'estimatedPoints' => (int) floor(((int) ($quote['total'] ?? 0)) / 10000),
+            'estimatedPoints' => (int) floor(((int) ($quote['total'] ?? 0)) / max(1000, SettingService::int('loyalty_vnd_per_point', 10000, 1000))),
         ]);
     }
 
@@ -1522,30 +1512,31 @@ class StorefrontController extends Controller
         Request $request,
         CartService $cartService,
         CheckoutService $checkout,
-        AddressBookService $addressBook
+        AddressBookService $addressBook,
+        VnPayService $vnPayService
     ): RedirectResponse {
-        if (! Auth::check()) {
-            return redirect()->route('login')->with('info', 'Vui lòng đăng nhập để đặt hàng bằng địa chỉ đã lưu.');
-        }
-
         $customer = $request->validate([
             'ten_nguoi_nhan' => [
-                'required',
+                'required_without:saved_address_id',
+                'nullable',
                 'string',
                 'max:100',
             ],
             'email_nguoi_nhan' => [
-                'required',
+                'required_without:saved_address_id',
+                'nullable',
                 'email',
                 'max:255',
             ],
             'sdt_nguoi_nhan' => [
-                'required',
+                'required_without:saved_address_id',
+                'nullable',
                 'string',
                 'max:15',
             ],
             'dia_chi_nguoi_nhan' => [
-                'required',
+                'required_without:saved_address_id',
+                'nullable',
                 'string',
                 'max:255',
             ],
@@ -1557,7 +1548,7 @@ class StorefrontController extends Controller
             'tinh_thanh' => [
                 'nullable',
                 'string',
-                'max:100',
+                'max:120',
             ],
             'quan_huyen' => [
                 'nullable',
@@ -1567,7 +1558,7 @@ class StorefrontController extends Controller
             'phuong_xa' => [
                 'nullable',
                 'string',
-                'max:100',
+                'max:120',
             ],
             'ghi_chu' => [
                 'nullable',
@@ -1580,7 +1571,7 @@ class StorefrontController extends Controller
                 'max:50',
             ],
             'saved_address_id' => [
-                'required',
+                'nullable',
                 'integer',
                 'min:1',
                 'exists:dia_chis,id',
@@ -1605,8 +1596,6 @@ class StorefrontController extends Controller
             ],
             'to_ward_code' => ['nullable', 'string', 'max:30'],
             'to_ward_id_v2' => ['nullable', 'integer', 'min:1'],
-            'tinh_thanh' => ['nullable', 'string', 'max:120'],
-            'phuong_xa' => ['nullable', 'string', 'max:120'],
             'phuong_thuc_thanh_toan_id' => [
                 'required',
                 'integer',
@@ -1619,36 +1608,41 @@ class StorefrontController extends Controller
             ],
         ]);
 
-        $savedAddress = $addressBook->findForAccount((int) Auth::id(), (int) $customer['saved_address_id']);
-        if ($savedAddress === null) {
-            throw ValidationException::withMessages([
-                'saved_address_id' => 'Địa chỉ nhận hàng không hợp lệ. Vui lòng chọn lại địa chỉ trong sổ địa chỉ.',
-            ]);
+        if (! empty($customer['saved_address_id'])) {
+            $savedAddress = Auth::check()
+                ? $addressBook->findForAccount((int) Auth::id(), (int) $customer['saved_address_id'])
+                : null;
+            if ($savedAddress === null) {
+                throw ValidationException::withMessages([
+                    'saved_address_id' => 'Địa chỉ nhận hàng không hợp lệ. Vui lòng chọn lại địa chỉ trong sổ địa chỉ.',
+                ]);
+            }
+
+            // Dữ liệu người nhận luôn lấy từ sổ địa chỉ phía máy chủ, không tin các hidden input từ trình duyệt.
+            if (app(GhnShippingService::class)->isConfigured()
+                && app(GhnShippingService::class)->getProvincesNew() !== []
+                && (! $savedAddress->to_province_id || ! $savedAddress->to_ward_id_v2)) {
+                throw ValidationException::withMessages([
+                    'saved_address_id' => 'Địa chỉ này chưa có mã Tỉnh/Thành và Phường/Xã GHN. Hãy sửa địa chỉ trong Sổ địa chỉ rồi thử lại.',
+                ]);
+            }
+
+            $customer['ten_nguoi_nhan'] = (string) $savedAddress->ten_nguoi_nhan;
+            $customer['email_nguoi_nhan'] = (string) (Auth::user()->email ?? '');
+            $customer['sdt_nguoi_nhan'] = (string) $savedAddress->sdt_nguoi_nhan;
+            $customer['dia_chi_nguoi_nhan'] = (string) $savedAddress->dia_chi_chi_tiet;
+            $customer['dia_chi_chi_tiet'] = (string) $savedAddress->dia_chi_chi_tiet;
+            $customer['tinh_thanh'] = (string) ($savedAddress->tinh_thanh ?? '');
+            $customer['phuong_xa'] = (string) ($savedAddress->phuong_xa ?? '');
+            $customer['quan_huyen'] = null;
+            $customer['to_province_id'] = $savedAddress->to_province_id;
+            $customer['to_ward_id_v2'] = $savedAddress->to_ward_id_v2;
+            $customer['to_district_id'] = null;
+            $customer['to_ward_code'] = null;
+            $customer['save_address'] = false;
+        } else {
+            $customer['save_address'] = Auth::check() && $request->boolean('save_address');
         }
-
-        // Dữ liệu người nhận luôn lấy từ sổ địa chỉ phía máy chủ, không tin các hidden input từ trình duyệt.
-        if (app(GhnShippingService::class)->isConfigured()
-            && app(GhnShippingService::class)->getProvincesNew() !== []
-            && (! $savedAddress->to_province_id || ! $savedAddress->to_ward_id_v2)) {
-            throw ValidationException::withMessages([
-                'saved_address_id' => 'Địa chỉ này chưa có mã Tỉnh/Thành và Phường/Xã GHN. Hãy sửa địa chỉ trong Sổ địa chỉ rồi thử lại.',
-            ]);
-        }
-
-        $customer['ten_nguoi_nhan'] = (string) $savedAddress->ten_nguoi_nhan;
-        $customer['email_nguoi_nhan'] = (string) (Auth::user()->email ?? '');
-        $customer['sdt_nguoi_nhan'] = (string) $savedAddress->sdt_nguoi_nhan;
-        $customer['dia_chi_nguoi_nhan'] = (string) $savedAddress->dia_chi_chi_tiet;
-        $customer['dia_chi_chi_tiet'] = (string) $savedAddress->dia_chi_chi_tiet;
-        $customer['tinh_thanh'] = (string) ($savedAddress->tinh_thanh ?? '');
-        $customer['phuong_xa'] = (string) ($savedAddress->phuong_xa ?? '');
-        $customer['quan_huyen'] = null;
-        $customer['to_province_id'] = $savedAddress->to_province_id;
-        $customer['to_ward_id_v2'] = $savedAddress->to_ward_id_v2;
-        $customer['to_district_id'] = null;
-        $customer['to_ward_code'] = null;
-
-        $customer['save_address'] = false;
         $customer['save_address_default'] = $request->boolean('save_address_default') || $request->boolean('is_default');
 
         $paymentMethod = DB::table('phuong_thuc_thanh_toans')
@@ -1673,10 +1667,18 @@ class StorefrontController extends Controller
             || ($paymentMethodCode === '' && Str::contains($paymentMethodName, ['ví aovu', 'vi aovu', 'ví điện tử']));
         $isSePay = $paymentMethodCode === 'SEPAY'
             || ($paymentMethodCode === '' && Str::contains($paymentMethodName, 'sepay'));
+        $isVnPay = $paymentMethodCode === 'VNPAY'
+            || ($paymentMethodCode === '' && Str::contains($paymentMethodName, 'vnpay'));
 
-        if (! $isCOD && ! $isWallet && ! $isSePay) {
+        if (! $isCOD && ! $isWallet && ! $isSePay && ! $isVnPay) {
             throw ValidationException::withMessages([
-                'phuong_thuc_thanh_toan_id' => 'Checkout chỉ hỗ trợ COD, Ví AOVU hoặc thanh toán online qua SePay.',
+                'phuong_thuc_thanh_toan_id' => 'Checkout chỉ hỗ trợ COD, Ví AOVU, VNPay hoặc thanh toán online qua SePay.',
+            ]);
+        }
+
+        if ($isVnPay && ! $vnPayService->isConfigured()) {
+            throw ValidationException::withMessages([
+                'phuong_thuc_thanh_toan_id' => 'VNPay chưa được cấu hình đầy đủ.',
             ]);
         }
 
@@ -1737,6 +1739,17 @@ class StorefrontController extends Controller
             $intent = $sePayService->createIntent((int) Auth::id(), (int) $confirmation['total'], 'order', (string) $confirmation['order_code']);
 
             return redirect()->route('sepay.payment', ['reference' => $intent->reference_code]);
+        }
+
+        if ($isVnPay) {
+            Session::put('pending_vnpay_order_code', (string) $confirmation['order_code']);
+            $paymentUrl = $vnPayService->createPaymentUrl(
+                (string) $confirmation['order_code'],
+                (int) round((float) $confirmation['total']),
+                (string) ($request->ip() ?: '127.0.0.1')
+            );
+
+            return redirect()->away($paymentUrl);
         }
 
         Session::forget([
@@ -1952,11 +1965,15 @@ class StorefrontController extends Controller
     ): array {
         $session = Session::get('checkout_shipping_address', []);
         $session = is_array($session) ? $session : [];
-        if ($request->hasAny(['to_province_id', 'to_ward_id_v2'])) {
+        if ($request->hasAny(['to_province_id', 'to_district_id', 'to_ward_code', 'to_ward_id_v2'])) {
             $provinceId = filter_var($request->input('to_province_id'), FILTER_VALIDATE_INT);
+            $districtId = filter_var($request->input('to_district_id'), FILTER_VALIDATE_INT);
+            $wardCode = trim((string) $request->input('to_ward_code', ''));
             $wardId = filter_var($request->input('to_ward_id_v2'), FILTER_VALIDATE_INT);
             $resolved = [
                 'to_province_id' => ($provinceId !== false && $provinceId > 0) ? (int) $provinceId : null,
+                'to_district_id' => ($districtId !== false && $districtId > 0) ? (int) $districtId : null,
+                'to_ward_code' => $wardCode !== '' ? $wardCode : null,
                 'to_ward_id_v2' => ($wardId !== false && $wardId > 0) ? (int) $wardId : null,
                 'to_address_v2' => trim((string) $request->input('to_address_v2', $request->input('dia_chi_nguoi_nhan', ''))),
             ];
@@ -1975,6 +1992,8 @@ class StorefrontController extends Controller
         if ($selectedSavedAddress) {
             return [
                 'to_province_id' => $selectedSavedAddress->to_province_id,
+                'to_district_id' => $selectedSavedAddress->to_district_id,
+                'to_ward_code' => $selectedSavedAddress->to_ward_code,
                 'to_ward_id_v2' => $selectedSavedAddress->to_ward_id_v2,
                 'to_address_v2' => $selectedSavedAddress->dia_chi_chi_tiet.', '.$selectedSavedAddress->phuong_xa.', '.$selectedSavedAddress->tinh_thanh,
             ];
@@ -1982,6 +2001,8 @@ class StorefrontController extends Controller
 
         return [
             'to_province_id' => $request->old('to_province_id', $session['to_province_id'] ?? null),
+            'to_district_id' => $request->old('to_district_id', $session['to_district_id'] ?? null),
+            'to_ward_code' => $request->old('to_ward_code', $session['to_ward_code'] ?? null),
             'to_ward_id_v2' => $request->old('to_ward_id_v2', $session['to_ward_id_v2'] ?? null),
             'to_address_v2' => $request->old('dia_chi_nguoi_nhan', $session['to_address_v2'] ?? ''),
         ];
@@ -2006,9 +2027,9 @@ class StorefrontController extends Controller
             'shipping_is_fallback' => (bool) ($quote['shipping_is_fallback'] ?? false),
             'shipping_provider' => (string) ($quote['shipping_provider'] ?? 'Biểu phí tiêu chuẩn'),
             'shipping_note' => (string) ($quote['shipping_note'] ?? ''),
-            'free_shipping_threshold' => (int) ($quote['free_shipping_threshold'] ?? CheckoutService::FREE_SHIPPING_THRESHOLD),
+            'free_shipping_threshold' => (int) ($quote['free_shipping_threshold'] ?? SettingService::int('free_shipping_threshold', CheckoutService::FREE_SHIPPING_THRESHOLD, 0)),
             'total' => (int) ($quote['total'] ?? 0),
-            'estimated_points' => (int) floor(((int) ($quote['total'] ?? 0)) / 10000),
+            'estimated_points' => (int) floor(((int) ($quote['total'] ?? 0)) / max(1000, SettingService::int('loyalty_vnd_per_point', 10000, 1000))),
         ];
     }
 }

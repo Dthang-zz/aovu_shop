@@ -75,6 +75,7 @@ class DiaChi extends Model
         $parts = array_filter([
             $this->dia_chi_chi_tiet,
             $this->phuong_xa,
+            $this->quan_huyen,
             $this->tinh_thanh,
         ], fn ($part): bool => is_string($part) && trim($part) !== '');
 

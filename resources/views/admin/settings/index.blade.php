@@ -37,7 +37,21 @@
                     </div>
                     <div class="form-group col-md-6">
                         <label>Địa chỉ cửa hàng *</label>
-                        <input type="text" name="store_address" class="form-control" value="{{ old('store_address', $settings['store_address'] ?? '123 Đường Cầu Giấy, Hà Nội') }}" required>
+                        <input type="text" name="store_address" class="form-control" value="{{ old('store_address', $settings['store_address'] ?? 'Số 68 Phố Chùa Bộc, Quận Đống Đa, Hà Nội') }}" required>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group col-md-4">
+                        <label>Facebook URL</label>
+                        <input type="url" name="social_facebook" class="form-control" placeholder="https://facebook.com/aovushop" value="{{ old('social_facebook', $settings['social_facebook'] ?? '') }}">
+                    </div>
+                    <div class="form-group col-md-4">
+                        <label>Instagram URL</label>
+                        <input type="url" name="social_instagram" class="form-control" placeholder="https://instagram.com/aovushop" value="{{ old('social_instagram', $settings['social_instagram'] ?? '') }}">
+                    </div>
+                    <div class="form-group col-md-4">
+                        <label>TikTok URL</label>
+                        <input type="url" name="social_tiktok" class="form-control" placeholder="https://tiktok.com/@aovushop" value="{{ old('social_tiktok', $settings['social_tiktok'] ?? '') }}">
                     </div>
                 </div>
 

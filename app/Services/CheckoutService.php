@@ -172,9 +172,11 @@ class CheckoutService
         $voucher = $this->findValidVoucher($voucherCode, $subtotal, $lockRows);
         $voucherDiscount = $this->voucherDiscount($voucher, $subtotal);
 
+        $freeShippingThreshold = SettingService::int('free_shipping_threshold', self::FREE_SHIPPING_THRESHOLD, 0);
+
         if (
             $precomputedShipping !== null
-            && $subtotal < self::FREE_SHIPPING_THRESHOLD
+            && $subtotal < $freeShippingThreshold
             && (int) ($precomputedShipping['subtotal'] ?? -1) === $subtotal
             && (int) ($precomputedShipping['quantity'] ?? -1) === $totalQuantity
         ) {
@@ -198,7 +200,7 @@ class CheckoutService
             'shipping_is_fallback' => (bool) ($shippingInfo['is_fallback'] ?? false),
             'shipping_provider' => (string) ($shippingInfo['provider'] ?? 'Biểu phí tiêu chuẩn'),
             'shipping_note' => (string) ($shippingInfo['note'] ?? ''),
-            'free_shipping_threshold' => self::FREE_SHIPPING_THRESHOLD,
+            'free_shipping_threshold' => $freeShippingThreshold,
             'total' => $total,
             'voucher' => $voucher,
             'voucher_code' => $voucher?->ma_voucher,

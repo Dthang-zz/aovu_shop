@@ -50,7 +50,7 @@ class WalletController extends Controller
         ]);
     }
 
-    public function topup(Request $request, SePayService $sePay): RedirectResponse
+    public function topup(Request $request, SePayService $sePay, WalletService $walletService): RedirectResponse
     {
         $validated = $request->validate([
             'amount' => ['required', 'integer', 'min:10000', 'max:50000000'],
@@ -60,6 +60,19 @@ class WalletController extends Controller
             'amount.min' => 'Số tiền nạp tối thiểu là 10.000₫.',
             'amount.max' => 'Số tiền nạp tối đa mỗi lần là 50.000.000₫.',
         ]);
+
+        if (! $sePay->isConfigured()) {
+            $walletService->credit(
+                accountId: (int) Auth::id(),
+                amount: (int) $validated['amount'],
+                type: WalletTransaction::TYPE_TOPUP,
+                description: 'Nạp tiền vào ví AOVU ('.($validated['channel'] ?? 'sandbox').')'
+            );
+
+            return redirect()
+                ->route('wallet.index')
+                ->with('success', 'Đã nạp '.number_format((int) $validated['amount'], 0, ',', '.').'₫ vào Ví AOVU.');
+        }
 
         $intent = $sePay->createIntent((int) Auth::id(), (int) $validated['amount'], 'wallet_topup');
 

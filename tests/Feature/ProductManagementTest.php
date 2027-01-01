@@ -17,6 +17,13 @@ class ProductManagementTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->actingAsAdmin('admin-product@example.test');
+    }
+
     public function test_product_list_shows_saved_products_and_filters(): void
     {
         $category = Category::create(['ten_danh_muc' => 'Áo nữ', 'trang_thai' => true]);
@@ -227,21 +234,6 @@ class ProductManagementTest extends TestCase
 
     public function test_product_detail_reports_completed_order_revenue_and_orders(): void
     {
-        Schema::create('don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ma_don_hang');
-            $table->dateTime('ngay_dat')->nullable();
-            $table->unsignedTinyInteger('trang_thai')->nullable();
-        });
-        Schema::create('chi_tiet_don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->unsignedInteger('don_hang_id')->nullable();
-            $table->unsignedInteger('san_pham_id')->nullable();
-            $table->decimal('don_gia', 12, 0)->nullable();
-            $table->unsignedInteger('so_luong')->nullable();
-            $table->decimal('thanh_tien', 12, 0)->nullable();
-        });
-
         $product = Product::create([
             'ma_san_pham' => 'SALE-001',
             'ten_san_pham' => 'Sản phẩm có doanh thu',
@@ -283,21 +275,6 @@ class ProductManagementTest extends TestCase
 
     public function test_active_campaign_price_is_shown_in_product_list_and_detail(): void
     {
-        Schema::create('don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ma_don_hang');
-            $table->dateTime('ngay_dat')->nullable();
-            $table->unsignedTinyInteger('trang_thai')->nullable();
-        });
-        Schema::create('chi_tiet_don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->unsignedInteger('don_hang_id')->nullable();
-            $table->unsignedInteger('san_pham_id')->nullable();
-            $table->decimal('don_gia', 12, 0)->nullable();
-            $table->unsignedInteger('so_luong')->nullable();
-            $table->decimal('thanh_tien', 12, 0)->nullable();
-        });
-
         $product = Product::create([
             'ma_san_pham' => 'PROMOTION-PRICE-001',
             'ten_san_pham' => 'Sản phẩm khuyến mãi',

@@ -622,7 +622,7 @@ class CartService
             'voucher_discount' => 0,
             'total_discount' => 0,
             'shipping_fee' => 0,
-            'free_shipping_threshold' => CheckoutService::FREE_SHIPPING_THRESHOLD,
+            'free_shipping_threshold' => SettingService::int('free_shipping_threshold', CheckoutService::FREE_SHIPPING_THRESHOLD, 0),
             'total' => 0,
             'voucher' => null,
             'voucher_code' => null,
@@ -804,9 +804,11 @@ class CartService
             ];
         }
 
+        $freeShippingThreshold = SettingService::int('free_shipping_threshold', CheckoutService::FREE_SHIPPING_THRESHOLD, 0);
+        $defaultShippingFee = SettingService::int('shipping_fee', CheckoutService::STANDARD_SHIPPING_FEE, 0);
         $subtotal = max(0, $grossTotal - $promotionDiscount);
-        $shippingFee = $subtotal > 0 && $subtotal < CheckoutService::FREE_SHIPPING_THRESHOLD
-            ? CheckoutService::STANDARD_SHIPPING_FEE
+        $shippingFee = $subtotal > 0 && $subtotal < $freeShippingThreshold
+            ? $defaultShippingFee
             : 0;
 
         return [
@@ -817,7 +819,7 @@ class CartService
             'voucher_discount' => 0,
             'total_discount' => $promotionDiscount,
             'shipping_fee' => $shippingFee,
-            'free_shipping_threshold' => CheckoutService::FREE_SHIPPING_THRESHOLD,
+            'free_shipping_threshold' => $freeShippingThreshold,
             'total' => $subtotal + $shippingFee,
             'voucher' => null,
             'voucher_code' => null,

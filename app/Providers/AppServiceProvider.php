@@ -6,6 +6,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\ReturnRequest;
 use App\Services\CartService;
+use App\Services\SettingService;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -47,7 +48,7 @@ class AppServiceProvider extends ServiceProvider
             ]);
         });
 
-        View::composer(['layouts.storefront', 'layouts.client'], function ($view): void {
+        View::composer('layouts.client', function ($view): void {
             $navCategories = collect();
 
             if (Schema::hasTable('danh_mucs')) {
@@ -107,7 +108,12 @@ class AppServiceProvider extends ServiceProvider
                 'cartCount' => $cartCount,
                 'wishlistProductIds' => $wishlistProductIds,
                 'wishlistCount' => count($wishlistProductIds),
+                'storeSettings' => SettingService::storeInfo(),
             ]);
+        });
+
+        View::composer('client.contact', function ($view): void {
+            $view->with('storeSettings', SettingService::storeInfo());
         });
     }
 }

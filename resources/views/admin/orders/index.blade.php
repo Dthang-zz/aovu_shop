@@ -49,6 +49,9 @@
                         <option value="0" @selected(request('payment_status') === '0')>Chưa thanh toán</option>
                         <option value="1" @selected(request('payment_status') === '1')>Đã thanh toán</option>
                     </select>
+                    <input type="date" name="from" value="{{ request('from') }}" class="form-control form-control-sm mr-2 mb-1" style="max-width: 140px" aria-label="Từ ngày">
+                    <input type="date" name="to" value="{{ request('to') }}" class="form-control form-control-sm mr-2 mb-1" style="max-width: 140px" aria-label="Đến ngày">
+                    <a href="{{ route('admin.orders.export', request()->query()) }}" class="btn btn-success btn-sm mr-2 mb-1"><i class="fas fa-file-csv mr-1"></i>Xuất CSV</a>
                     <a href="{{ route('admin.orders.index') }}" class="btn btn-default btn-sm mb-1" title="Xóa bộ lọc"><i class="fas fa-undo"></i></a>
                 </form>
             </div>

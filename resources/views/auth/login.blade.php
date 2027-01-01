@@ -296,8 +296,11 @@
                         @enderror
                     </div>
                     <div class="auth-options">
-                        <span>Phiên đăng nhập được bảo vệ an toàn.</span>
-                        <a class="auth-link" href="{{ route('register') }}">Tạo tài khoản</a>
+                        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;">
+                            <input type="checkbox" name="remember" value="1" @checked(old('remember'))>
+                            <span>Ghi nhớ đăng nhập</span>
+                        </label>
+                        <a class="auth-link" href="{{ route('password.request') }}">Quên mật khẩu?</a>
                     </div>
                     <button class="auth-submit" type="submit">ĐĂNG NHẬP</button>
                 </form>

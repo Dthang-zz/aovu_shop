@@ -2,6 +2,10 @@
 
 namespace App\Models;
 
+use App\Notifications\ResetPasswordNotification;
+use App\Notifications\VerifyEmailNotification;
+use Illuminate\Auth\MustVerifyEmail as MustVerifyEmailTrait;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -11,9 +15,9 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
-class TaiKhoan extends Authenticatable
+class TaiKhoan extends Authenticatable implements MustVerifyEmail
 {
-    use Notifiable;
+    use MustVerifyEmailTrait, Notifiable;
 
     protected $table = 'tai_khoans';
 
@@ -35,11 +39,11 @@ class TaiKhoan extends Authenticatable
         'trang_thai',
         'ngay_tao',
         'dang_nhap_cuoi',
+        'email_verified_at',
+        'remember_token',
     ];
 
-    protected $hidden = ['mat_khau'];
-
-    protected $rememberTokenName = null;
+    protected $hidden = ['mat_khau', 'remember_token'];
 
     public $timestamps = false;
 
@@ -49,6 +53,7 @@ class TaiKhoan extends Authenticatable
             'ngay_sinh' => 'date',
             'ngay_tao' => 'datetime',
             'dang_nhap_cuoi' => 'datetime',
+            'email_verified_at' => 'datetime',
             'trang_thai' => 'boolean',
             'gioi_tinh' => 'integer',
             'chieu_cao' => 'integer',
@@ -67,12 +72,15 @@ class TaiKhoan extends Authenticatable
         return (string) $this->mat_khau;
     }
 
-    public function getRememberToken(): ?string
+    public function sendPasswordResetNotification($token): void
     {
-        return null;
+        $this->notify(new ResetPasswordNotification((string) $token));
     }
 
-    public function setRememberToken($value): void {}
+    public function sendEmailVerificationNotification(): void
+    {
+        $this->notify(new VerifyEmailNotification());
+    }
 
     public function chucVu(): BelongsTo
     {

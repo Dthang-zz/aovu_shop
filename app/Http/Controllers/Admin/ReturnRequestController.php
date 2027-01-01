@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Mail\ReturnRequestStatusMail;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -15,6 +16,8 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -148,7 +151,9 @@ class ReturnRequestController extends Controller
             'phan_hoi.max' => 'Phản hồi không được vượt quá 5000 ký tự.',
         ]);
 
-        DB::transaction(function () use ($returnRequest, $data): void {
+        $mailPayload = null;
+
+        DB::transaction(function () use ($returnRequest, $data, &$mailPayload): void {
             $record = ReturnRequestModel::query()
                 ->whereKey($returnRequest)
                 ->lockForUpdate()
@@ -428,7 +433,43 @@ class ReturnRequestController extends Controller
             }
 
             $this->notifyCustomer($workflow, $record, $staffReply);
+
+            if ($fromStatus !== $targetStatus) {
+                $mailPayload = [
+                    'record' => $record->fresh(),
+                    'targetStatus' => $targetStatus,
+                    'staffReply' => $staffReply !== '' ? $staffReply : null,
+                ];
+            }
         });
+
+        if ($mailPayload !== null) {
+            $rec = $mailPayload['record'];
+            $orderRow = DB::table('don_hangs')
+                ->where('id', $rec->don_hang_id)
+                ->first(['ma_don_hang', 'email_nguoi_nhan', 'ten_nguoi_nhan']);
+            $accountEmail = $rec->tai_khoan_id
+                ? DB::table('tai_khoans')->where('id', $rec->tai_khoan_id)->value('email')
+                : null;
+            $recipientEmail = trim((string) ($orderRow->email_nguoi_nhan ?? $accountEmail ?? ''));
+
+            if ($recipientEmail !== '') {
+                try {
+                    Mail::to($recipientEmail)->send(new ReturnRequestStatusMail(
+                        $rec,
+                        (string) ($orderRow->ma_don_hang ?? '#'.$rec->don_hang_id),
+                        (string) ($orderRow->ten_nguoi_nhan ?? 'Quý khách'),
+                        $mailPayload['targetStatus'],
+                        $mailPayload['staffReply']
+                    ));
+                } catch (\Throwable $e) {
+                    Log::warning('Không thể gửi email cập nhật đổi/trả.', [
+                        'return_request_id' => $returnRequest,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+            }
+        }
 
         return redirect()
             ->route('admin.returns.show', $returnRequest)

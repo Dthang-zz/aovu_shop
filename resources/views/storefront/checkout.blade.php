@@ -460,7 +460,7 @@
                         @auth
                             @if ($savedAddresses->isNotEmpty())
                                 <div class="checkout-field">
-                                    <label class="checkout-label" for="saved_address_selector">Địa chỉ giao hàng của bạn *</label>
+                                    <label class="checkout-label" for="saved_address_selector">Chọn nhanh từ sổ địa chỉ đã lưu *</label>
                                     <select class="checkout-input" id="saved_address_selector" name="saved_address_id" required>
                                         <option value="">-- Chọn địa chỉ nhận hàng --</option>
                                         @foreach ($savedAddresses as $savedAddr)
@@ -494,20 +494,59 @@
                                 <input type="hidden" name="quan_huyen" value="">
                                 <input type="hidden" name="to_province_id" id="to_province_id" value="{{ $selectedSavedAddress?->to_province_id ?? '' }}">
                                 <input type="hidden" name="to_ward_id_v2" id="to_ward_id_v2" value="{{ $selectedSavedAddress?->to_ward_id_v2 ?? '' }}">
+                                <label class="d-flex align-items-center mt-3" style="gap:8px;font-size:13px;color:#475569;">
+                                    <input type="checkbox" name="save_address" value="1" @checked(old('save_address'))>
+                                    <span>Lưu địa chỉ này vào sổ địa chỉ</span>
+                                </label>
                             @else
-                                <div style="padding:24px;text-align:center;border:1px dashed #cbd5e1;border-radius:12px;background:#f8fafc;">
-                                    <div style="font-size:28px;margin-bottom:8px;">📍</div>
-                                    <strong style="display:block;color:#172033;">Bạn chưa có địa chỉ giao hàng</strong>
-                                    <p style="font-size:13px;color:#64748b;margin:6px 0 14px;">Thêm địa chỉ đầu tiên để tiếp tục đặt hàng.</p>
-                                    <a href="{{ route('account.addresses.index') }}" class="checkout-address-cta" style="display:inline-flex;text-decoration:none;padding:12px 18px;border-radius:9px;background:#171717;color:#fff;font-weight:700;">+ Thêm địa chỉ nhận hàng</a>
+                                <div class="checkout-field">
+                                    <label class="checkout-label" for="ten_nguoi_nhan">Họ và tên người nhận *</label>
+                                    <input class="checkout-input" id="ten_nguoi_nhan" name="ten_nguoi_nhan" type="text" value="{{ old('ten_nguoi_nhan', $customer['ten_nguoi_nhan'] ?? '') }}" required>
+                                    @error('ten_nguoi_nhan')<div class="checkout-error">{{ $message }}</div>@enderror
+                                </div>
+                                <div class="checkout-field">
+                                    <label class="checkout-label" for="email_nguoi_nhan">Email nhận thông báo *</label>
+                                    <input class="checkout-input" id="email_nguoi_nhan" name="email_nguoi_nhan" type="email" value="{{ old('email_nguoi_nhan', $customer['email_nguoi_nhan'] ?? '') }}" required>
+                                    @error('email_nguoi_nhan')<div class="checkout-error">{{ $message }}</div>@enderror
+                                </div>
+                                <div class="checkout-field">
+                                    <label class="checkout-label" for="sdt_nguoi_nhan">Số điện thoại *</label>
+                                    <input class="checkout-input" id="sdt_nguoi_nhan" name="sdt_nguoi_nhan" type="text" value="{{ old('sdt_nguoi_nhan', $customer['sdt_nguoi_nhan'] ?? '') }}" required>
+                                    @error('sdt_nguoi_nhan')<div class="checkout-error">{{ $message }}</div>@enderror
+                                </div>
+                                <div class="checkout-field">
+                                    <label class="checkout-label" for="dia_chi_nguoi_nhan">Địa chỉ giao hàng *</label>
+                                    <input class="checkout-input" id="dia_chi_nguoi_nhan" name="dia_chi_nguoi_nhan" type="text" value="{{ old('dia_chi_nguoi_nhan', $customer['dia_chi_nguoi_nhan'] ?? '') }}" required>
+                                    @error('dia_chi_nguoi_nhan')<div class="checkout-error">{{ $message }}</div>@enderror
                                 </div>
                                 <input type="hidden" name="saved_address_id" value="">
+                                <label class="d-flex align-items-center mt-2" style="gap:8px;font-size:13px;color:#475569;">
+                                    <input type="checkbox" name="save_address" value="1" @checked(old('save_address'))>
+                                    <span>Lưu địa chỉ này vào sổ địa chỉ</span>
+                                </label>
                             @endif
                         @else
-                            <div style="padding:22px;border:1px solid #e5e7eb;border-radius:12px;background:#f8fafc;">
-                                <p style="margin:0 0 12px;color:#475569;">Bạn cần đăng nhập để sử dụng sổ địa chỉ và lưu địa chỉ nhận hàng.</p>
-                                <a href="{{ route('login') }}" class="checkout-address-cta" style="display:inline-flex;text-decoration:none;padding:12px 18px;border-radius:9px;background:#171717;color:#fff;font-weight:700;">Đăng nhập để chọn địa chỉ</a>
+                            <div class="checkout-field">
+                                <label class="checkout-label" for="ten_nguoi_nhan">Họ và tên người nhận *</label>
+                                <input class="checkout-input" id="ten_nguoi_nhan" name="ten_nguoi_nhan" type="text" value="{{ old('ten_nguoi_nhan') }}" required>
+                                @error('ten_nguoi_nhan')<div class="checkout-error">{{ $message }}</div>@enderror
                             </div>
+                            <div class="checkout-field">
+                                <label class="checkout-label" for="email_nguoi_nhan">Email nhận thông báo *</label>
+                                <input class="checkout-input" id="email_nguoi_nhan" name="email_nguoi_nhan" type="email" value="{{ old('email_nguoi_nhan') }}" required>
+                                @error('email_nguoi_nhan')<div class="checkout-error">{{ $message }}</div>@enderror
+                            </div>
+                            <div class="checkout-field">
+                                <label class="checkout-label" for="sdt_nguoi_nhan">Số điện thoại *</label>
+                                <input class="checkout-input" id="sdt_nguoi_nhan" name="sdt_nguoi_nhan" type="text" value="{{ old('sdt_nguoi_nhan') }}" required>
+                                @error('sdt_nguoi_nhan')<div class="checkout-error">{{ $message }}</div>@enderror
+                            </div>
+                            <div class="checkout-field">
+                                <label class="checkout-label" for="dia_chi_nguoi_nhan">Địa chỉ giao hàng *</label>
+                                <input class="checkout-input" id="dia_chi_nguoi_nhan" name="dia_chi_nguoi_nhan" type="text" value="{{ old('dia_chi_nguoi_nhan') }}" required>
+                                @error('dia_chi_nguoi_nhan')<div class="checkout-error">{{ $message }}</div>@enderror
+                            </div>
+                            <input type="hidden" name="saved_address_id" value="">
                         @endauth
 
                         <div class="checkout-field" style="margin-top:18px;margin-bottom:0;">

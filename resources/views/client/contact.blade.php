@@ -60,20 +60,20 @@
     <section class="contact-info-grid" aria-label="Thông tin liên hệ nhanh">
         <div class="contact-info-card">
             <div class="contact-info-icon">📍</div>
-            <h3>Showroom AOVU</h3>
-            <p>Số 68 Phố Chùa Bộc, Quận Đống Đa, Hà Nội</p>
+            <h3>Showroom {{ $storeSettings['store_name'] ?? 'AOVU' }}</h3>
+            <p>{{ $storeSettings['store_address'] ?? 'Số 68 Phố Chùa Bộc, Quận Đống Đa, Hà Nội' }}</p>
             <p style="font-size:12px;color:#164de0;font-weight:600;margin-top:auto">Đón khách trực tiếp mỗi ngày</p>
         </div>
         <div class="contact-info-card">
             <div class="contact-info-icon">📞</div>
             <h3>Hotline tư vấn &amp; CSKH</h3>
-            <p><strong>1900 6868</strong> · <strong>0988 123 456</strong></p>
+            <p><strong>{{ $storeSettings['store_hotline'] ?? '1900 6868' }}</strong></p>
             <p style="font-size:12px;color:#7a8599;margin-top:auto">Hỗ trợ chọn size &amp; tra cứu đơn hàng</p>
         </div>
         <div class="contact-info-card">
             <div class="contact-info-icon">✉️</div>
             <h3>Email hỗ trợ</h3>
-            <p><strong>cskh@aovu.vn</strong></p>
+            <p><strong>{{ $storeSettings['store_email'] ?? 'support@aovu.vn' }}</strong></p>
             <p style="font-size:12px;color:#7a8599;margin-top:auto">Phản hồi trong vòng 2 giờ làm việc</p>
         </div>
         <div class="contact-info-card">

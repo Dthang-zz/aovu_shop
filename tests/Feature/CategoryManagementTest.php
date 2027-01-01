@@ -11,6 +11,13 @@ class CategoryManagementTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->actingAsAdmin('admin-category@example.test');
+    }
+
     public function test_category_list_shows_saved_categories_and_counts(): void
     {
         $parent = Category::create([

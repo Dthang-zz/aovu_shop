@@ -1037,7 +1037,8 @@ class CustomerOrderService
             return;
         }
 
-        $points = (int) floor(((float) ($order->tong_tien ?? 0)) / 10000);
+        $vndPerPoint = max(1000, SettingService::int('loyalty_vnd_per_point', 10000, 1000));
+        $points = (int) floor(((float) ($order->tong_tien ?? 0)) / $vndPerPoint);
         if ($points <= 0) {
             return;
         }

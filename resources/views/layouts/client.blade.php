@@ -804,8 +804,21 @@
     </main>
 
     <footer class="aovu-footer">
-        <div><a class="aovu-footer-brand" href="{{ route('home') }}">AOVU</a>
-            <p>Phong cách của bạn. Lựa chọn của bạn.</p>
+        <div><a class="aovu-footer-brand" href="{{ route('home') }}">{{ $storeSettings['store_name'] ?? 'AOVU' }}</a>
+            <p>Phong cách của bạn. Lựa chọn của bạn. · Hotline: {{ $storeSettings['store_hotline'] ?? '1900 6868' }} · {{ $storeSettings['store_email'] ?? 'support@aovu.vn' }}</p>
+            <p style="font-size:12px;color:#64748b;margin-top:4px;">{{ $storeSettings['store_address'] ?? 'Số 68 Phố Chùa Bộc, Quận Đống Đa, Hà Nội' }}</p>
+            @php
+                $fbUrl = filter_var($storeSettings['social_facebook'] ?? '', FILTER_VALIDATE_URL) ? $storeSettings['social_facebook'] : null;
+                $igUrl = filter_var($storeSettings['social_instagram'] ?? '', FILTER_VALIDATE_URL) ? $storeSettings['social_instagram'] : null;
+                $ttUrl = filter_var($storeSettings['social_tiktok'] ?? '', FILTER_VALIDATE_URL) ? $storeSettings['social_tiktok'] : null;
+            @endphp
+            @if($fbUrl || $igUrl || $ttUrl)
+                <div style="display:flex;gap:14px;margin-top:10px;font-size:13px;align-items:center;">
+                    @if($fbUrl)<a href="{{ $fbUrl }}" target="_blank" rel="noopener noreferrer" aria-label="Facebook AOVU"><i class="fab fa-facebook-f mr-1"></i>Facebook</a>@endif
+                    @if($igUrl)<a href="{{ $igUrl }}" target="_blank" rel="noopener noreferrer" aria-label="Instagram AOVU"><i class="fab fa-instagram mr-1"></i>Instagram</a>@endif
+                    @if($ttUrl)<a href="{{ $ttUrl }}" target="_blank" rel="noopener noreferrer" aria-label="TikTok AOVU"><i class="fab fa-tiktok mr-1"></i>TikTok</a>@endif
+                </div>
+            @endif
         </div>
         <nav class="aovu-footer-links" aria-label="Liên kết chân trang">
             <a href="{{ route('shop.products.index') }}">Sản phẩm</a>
