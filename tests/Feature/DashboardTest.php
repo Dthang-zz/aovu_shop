@@ -16,38 +16,28 @@ class DashboardTest extends TestCase
     {
         parent::setUp();
 
-        Schema::create('don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ma_don_hang');
-            $table->unsignedInteger('tai_khoan_id')->nullable();
-            $table->string('ten_nguoi_nhan')->nullable();
-            $table->dateTime('ngay_dat')->nullable();
-            $table->decimal('tong_tien', 12, 0)->nullable();
-            $table->unsignedTinyInteger('trang_thai_thanh_toan')->nullable();
-            $table->unsignedTinyInteger('trang_thai')->nullable();
-        });
-        Schema::create('chi_tiet_don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->unsignedInteger('don_hang_id')->nullable();
-            $table->unsignedInteger('bien_the_id')->nullable();
-            $table->unsignedInteger('san_pham_id')->nullable();
-            $table->decimal('don_gia', 12, 0)->nullable();
-            $table->decimal('thanh_tien', 12, 0)->nullable();
-            $table->unsignedInteger('so_luong')->nullable();
-        });
-        Schema::create('bien_thes', function (Blueprint $table) {
-            $table->increments('id');
-            $table->unsignedInteger('san_pham_id')->nullable();
-            $table->string('sku');
-            $table->decimal('gia_bien_the', 12, 0)->nullable();
-            $table->integer('so_luong_ton')->nullable();
-        });
-        Schema::create('tai_khoans', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ho_ten')->nullable();
-            $table->string('email')->nullable();
-            $table->dateTime('ngay_tao')->nullable();
-        });
+        $adminRole = \App\Models\ChucVu::firstOrCreate(['ten_chuc_vu' => 'Admin']);
+        $admin = new \App\Models\TaiKhoan([
+            'ho_ten' => 'Quản trị viên',
+            'email' => 'admin-dash@example.test',
+            'mat_khau' => 'Password123!',
+            'chuc_vu_id' => $adminRole->id,
+            'trang_thai' => true,
+            'ngay_tao' => now()->subYears(2),
+        ]);
+        $admin->id = 999;
+        $admin->save();
+        $this->actingAs($admin);
+
+        if (! Schema::hasTable('bien_thes')) {
+            Schema::create('bien_thes', function (Blueprint $table) {
+                $table->increments('id');
+                $table->unsignedInteger('san_pham_id')->nullable();
+                $table->string('sku');
+                $table->decimal('gia_bien_the', 12, 0)->nullable();
+                $table->integer('so_luong_ton')->nullable();
+            });
+        }
     }
 
     public function test_dashboard_displays_live_metrics_orders_and_sales_without_stock_alerts(): void
@@ -127,16 +117,37 @@ class DashboardTest extends TestCase
     public function test_dashboard_subtracts_refunds_in_the_period_from_net_revenue(): void
     {
         $this->travelTo('2026-11-03 12:00:00');
-        DB::table('don_hangs')->insert([
+        $paidOrderId = DB::table('don_hangs')->insertGetId([
             'ma_don_hang' => 'ORD-PAID',
             'ngay_dat' => '2026-11-02 10:00:00',
             'tong_tien' => 800000,
-            'trang_thai_thanh_toan' => 1,
-            'trang_thai' => 3,
+            'trang_thai_thanh_toan' => 3,
+            'trang_thai' => 5,
+        ]);
+        $oldOrderId = DB::table('don_hangs')->insertGetId([
+            'ma_don_hang' => 'ORD-OLD',
+            'ngay_dat' => '2026-10-01 08:00:00',
+            'tong_tien' => 300000,
+            'trang_thai_thanh_toan' => 3,
+            'trang_thai' => 5,
+        ]);
+        $ret1 = DB::table('yeu_cau_doi_tras')->insertGetId([
+            'don_hang_id' => $paidOrderId,
+            'loai_yeu_cau' => 2,
+            'so_luong' => 1,
+            'trang_thai' => 5,
+            'ngay_tao' => '2026-11-03 08:00:00',
+        ]);
+        $ret2 = DB::table('yeu_cau_doi_tras')->insertGetId([
+            'don_hang_id' => $oldOrderId,
+            'loai_yeu_cau' => 2,
+            'so_luong' => 1,
+            'trang_thai' => 5,
+            'ngay_tao' => '2026-10-01 08:00:00',
         ]);
         DB::table('support_return_workflows')->insert([
-            ['return_request_id' => 1, 'refund_amount' => 200000, 'refunded_at' => '2026-11-03 09:00:00'],
-            ['return_request_id' => 2, 'refund_amount' => 90000, 'refunded_at' => '2026-10-01 09:00:00'],
+            ['return_request_id' => $ret1, 'refund_amount' => 200000, 'refunded_at' => '2026-11-03 09:00:00'],
+            ['return_request_id' => $ret2, 'refund_amount' => 90000, 'refunded_at' => '2026-10-01 09:00:00'],
         ]);
 
         $this->get(route('admin.dashboard'))

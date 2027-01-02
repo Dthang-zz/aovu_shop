@@ -10,6 +10,7 @@ use App\Models\TaiKhoan;
 use App\Models\Voucher;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -121,10 +122,7 @@ class CheckoutService
                 ]);
             }
 
-            $basePrice = ($variant && $variant->price !== null)
-                ? (int) $variant->price
-                : (int) $product->gia_san_pham;
-            $price = $this->promotionPricing->price($basePrice, $promotions[$product->id] ?? null);
+            $price = $this->promotionPricing->effectiveQuote($product, $promotions[$product->id] ?? null, $variant);
             $lineGross = $price['original_price'] * $quantity;
             $lineDiscount = $price['discount_amount'] * $quantity;
             $lineSubtotal = $price['sale_price'] * $quantity;
@@ -172,9 +170,11 @@ class CheckoutService
         $voucher = $this->findValidVoucher($voucherCode, $subtotal, $lockRows);
         $voucherDiscount = $this->voucherDiscount($voucher, $subtotal);
 
+        $freeShippingThreshold = SettingService::int('free_shipping_threshold', self::FREE_SHIPPING_THRESHOLD, 0);
+
         if (
             $precomputedShipping !== null
-            && $subtotal < self::FREE_SHIPPING_THRESHOLD
+            && $subtotal < $freeShippingThreshold
             && (int) ($precomputedShipping['subtotal'] ?? -1) === $subtotal
             && (int) ($precomputedShipping['quantity'] ?? -1) === $totalQuantity
         ) {
@@ -198,7 +198,7 @@ class CheckoutService
             'shipping_is_fallback' => (bool) ($shippingInfo['is_fallback'] ?? false),
             'shipping_provider' => (string) ($shippingInfo['provider'] ?? 'Biểu phí tiêu chuẩn'),
             'shipping_note' => (string) ($shippingInfo['note'] ?? ''),
-            'free_shipping_threshold' => self::FREE_SHIPPING_THRESHOLD,
+            'free_shipping_threshold' => $freeShippingThreshold,
             'total' => $total,
             'voucher' => $voucher,
             'voucher_code' => $voucher?->ma_voucher,
@@ -535,17 +535,128 @@ class CheckoutService
             ];
         }
 
-        if ($verified['order_code'] === '') {
+        return $this->finalizeOnlineGatewayCallback(
+            orderCode: $verified['order_code'],
+            amount: $verified['amount'],
+            isSuccess: $verified['is_success'],
+            gatewayCode: 'VNPAY',
+            gatewayLabel: 'VNPay',
+            transactionNo: $verified['transaction_no'],
+            failureCode: $verified['response_code'] ?? null
+        );
+    }
+
+    /**
+     * Xác thực phản hồi MoMo Sandbox (Return URL / IPN) và cập nhật trạng thái thanh toán nguyên tử.
+     *
+     * @param  array<string, mixed>  $params
+     * @return array<string, mixed>
+     */
+    public function handleMoMoCallback(array $params, MoMoService $moMoService): array
+    {
+        $verified = $moMoService->verifyCallback($params);
+
+        if (! $verified['is_valid_signature']) {
             return [
-                'status' => 'order_not_found',
-                'rsp_code' => '01',
-                'message' => 'Không tìm thấy mã đơn hàng trong phản hồi VNPay.',
+                'status' => 'invalid_signature',
+                'rsp_code' => '97',
+                'message' => 'Chữ ký xác thực MoMo không hợp lệ.',
             ];
         }
 
-        return DB::transaction(function () use ($verified): array {
+        return $this->finalizeOnlineGatewayCallback(
+            orderCode: $verified['order_code'],
+            amount: $verified['amount'],
+            isSuccess: $verified['is_success'],
+            gatewayCode: 'MOMO',
+            gatewayLabel: 'MoMo',
+            transactionNo: $verified['transaction_no'],
+            failureCode: $verified['result_code'] ?? null
+        );
+    }
+
+    /**
+     * Xác thực Server-to-Server Callback từ ZaloPay Sandbox và cập nhật thanh toán nguyên tử.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function handleZaloPayCallback(array $payload, ZaloPayService $zaloPayService): array
+    {
+        $verified = $zaloPayService->verifyCallback($payload);
+
+        if (! $verified['is_valid_signature']) {
+            return [
+                'status' => 'invalid_signature',
+                'rsp_code' => '-1',
+                'message' => 'mac not equal',
+            ];
+        }
+
+        return $this->finalizeOnlineGatewayCallback(
+            orderCode: $verified['order_code'],
+            amount: $verified['amount'],
+            isSuccess: $verified['is_success'],
+            gatewayCode: 'ZALOPAY',
+            gatewayLabel: 'ZaloPay',
+            transactionNo: $verified['transaction_no']
+        );
+    }
+
+    /**
+     * Xác thực Redirect URL từ ZaloPay Sandbox.
+     *
+     * @param  array<string, mixed>  $query
+     * @return array<string, mixed>
+     */
+    public function handleZaloPayReturn(array $query, ZaloPayService $zaloPayService): array
+    {
+        $verified = $zaloPayService->verifyReturn($query);
+
+        if (! $verified['is_valid_signature']) {
+            return [
+                'status' => 'invalid_signature',
+                'rsp_code' => '97',
+                'message' => 'Chữ ký xác thực ZaloPay không hợp lệ.',
+            ];
+        }
+
+        return $this->finalizeOnlineGatewayCallback(
+            orderCode: $verified['order_code'],
+            amount: $verified['amount'],
+            isSuccess: $verified['is_success'],
+            gatewayCode: 'ZALOPAY',
+            gatewayLabel: 'ZaloPay',
+            transactionNo: $verified['transaction_no'],
+            failureCode: $verified['status'] ?? null
+        );
+    }
+
+    /**
+     * Cập nhật trạng thái thanh toán nguyên tử dùng chung cho VNPay, MoMo và ZaloPay.
+     *
+     * @return array<string, mixed>
+     */
+    private function finalizeOnlineGatewayCallback(
+        string $orderCode,
+        ?int $amount,
+        bool $isSuccess,
+        string $gatewayCode,
+        string $gatewayLabel,
+        ?string $transactionNo = null,
+        ?string $failureCode = null
+    ): array {
+        if ($orderCode === '') {
+            return [
+                'status' => 'order_not_found',
+                'rsp_code' => '01',
+                'message' => "Không tìm thấy mã đơn hàng trong phản hồi {$gatewayLabel}.",
+            ];
+        }
+
+        return DB::transaction(function () use ($orderCode, $amount, $isSuccess, $gatewayCode, $gatewayLabel, $transactionNo, $failureCode): array {
             $order = DB::table('don_hangs')
-                ->where('ma_don_hang', $verified['order_code'])
+                ->where('ma_don_hang', $orderCode)
                 ->lockForUpdate()
                 ->first();
 
@@ -558,11 +669,11 @@ class CheckoutService
             }
 
             $expectedAmount = (int) round((float) $order->tong_tien);
-            if ($verified['amount'] === null || $verified['amount'] !== $expectedAmount) {
+            if ($amount === null || $amount !== $expectedAmount) {
                 return [
                     'status' => 'amount_mismatch',
                     'rsp_code' => '04',
-                    'message' => 'Số tiền phản hồi từ VNPay không khớp với giá trị đơn hàng.',
+                    'message' => "Số tiền phản hồi từ {$gatewayLabel} không khớp với giá trị đơn hàng.",
                     'order' => $order,
                 ];
             }
@@ -577,6 +688,23 @@ class CheckoutService
             }
 
             if ((int) $order->trang_thai === Order::STATUS_CANCELLED) {
+                if ($isSuccess) {
+                    Log::warning("{$gatewayLabel} late payment callback received for cancelled order.", [
+                        'order_code' => $order->ma_don_hang,
+                        'transaction_no' => $transactionNo,
+                    ]);
+
+                    if (Schema::hasTable('lich_su_trang_thai_don_hangs')) {
+                        DB::table('lich_su_trang_thai_don_hangs')->insert([
+                            'don_hang_id' => $order->id,
+                            'trang_thai' => Order::STATUS_CANCELLED,
+                            'ghi_chu' => "Cảnh báo: Nhận callback {$gatewayLabel} thành công sau khi đơn đã hủy — cần đối soát hoàn tiền thủ công.",
+                            'nguoi_cap_nhat_id' => null,
+                            'ngay_cap_nhat' => now(),
+                        ]);
+                    }
+                }
+
                 return [
                     'status' => 'order_cancelled',
                     'rsp_code' => '02',
@@ -585,12 +713,12 @@ class CheckoutService
                 ];
             }
 
-            if (! $verified['is_success']) {
+            if (! $isSuccess) {
                 return [
                     'status' => 'payment_failed',
                     'rsp_code' => '00',
-                    'message' => 'Giao dịch thanh toán VNPay chưa hoàn tất hoặc đã bị hủy.',
-                    'response_code' => $verified['response_code'],
+                    'message' => "Giao dịch thanh toán {$gatewayLabel} chưa hoàn tất hoặc đã bị hủy.",
+                    'response_code' => $failureCode ?? '',
                     'order' => $order,
                 ];
             }
@@ -600,10 +728,10 @@ class CheckoutService
             ];
 
             if (Schema::hasColumn('don_hangs', 'cong_thanh_toan')) {
-                $updateData['cong_thanh_toan'] = 'VNPAY';
+                $updateData['cong_thanh_toan'] = $gatewayCode;
             }
-            if (Schema::hasColumn('don_hangs', 'ma_giao_dich_thanh_toan') && filled($verified['transaction_no'])) {
-                $updateData['ma_giao_dich_thanh_toan'] = $verified['transaction_no'];
+            if (Schema::hasColumn('don_hangs', 'ma_giao_dich_thanh_toan') && filled($transactionNo)) {
+                $updateData['ma_giao_dich_thanh_toan'] = $transactionNo;
             }
             if (Schema::hasColumn('don_hangs', 'ngay_thanh_toan')) {
                 $updateData['ngay_thanh_toan'] = now();
@@ -617,8 +745,8 @@ class CheckoutService
                 DB::table('lich_su_trang_thai_don_hangs')->insert([
                     'don_hang_id' => $order->id,
                     'trang_thai' => (int) $order->trang_thai,
-                    'ghi_chu' => 'Đã thanh toán trực tuyến qua VNPay'
-                        .($verified['transaction_no'] ? ' (Mã GD: '.$verified['transaction_no'].')' : ''),
+                    'ghi_chu' => "Đã thanh toán trực tuyến qua {$gatewayLabel}"
+                        .($transactionNo ? ' (Mã GD: '.$transactionNo.')' : ''),
                     'nguoi_cap_nhat_id' => $order->tai_khoan_id,
                     'ngay_cap_nhat' => now(),
                 ]);
@@ -629,7 +757,7 @@ class CheckoutService
             return [
                 'status' => 'paid',
                 'rsp_code' => '00',
-                'message' => 'Thanh toán VNPay thành công. Đơn hàng của bạn đã được ghi nhận.',
+                'message' => "Thanh toán {$gatewayLabel} thành công. Đơn hàng của bạn đã được ghi nhận.",
                 'order' => $updatedOrder ?? $order,
             ];
         });

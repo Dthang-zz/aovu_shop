@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="500" viewBox="0 0 400 500" fill="none">
+  <rect width="400" height="500" fill="#F1F5F9"/>
+  <rect x="140" y="185" width="120" height="96" rx="12" stroke="#94A3B8" stroke-width="6"/>
+  <circle cx="176" cy="218" r="10" fill="#94A3B8"/>
+  <path d="M150 268L190 232L218 256L236 240L252 268H150Z" fill="#94A3B8"/>
+  <text x="200" y="320" text-anchor="middle" fill="#64748B" font-family="Arial, sans-serif" font-size="16" font-weight="600">AOVU SHOP</text>
+</svg>

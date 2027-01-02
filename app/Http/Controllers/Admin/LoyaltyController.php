@@ -23,6 +23,7 @@ class LoyaltyController extends Controller
             ? DB::table('doi_diem_lich_sus as history')
                 ->leftJoin('tai_khoans as accounts', 'accounts.id', '=', 'history.tai_khoan_id')
                 ->leftJoin('phan_quas as rewards', 'rewards.id', '=', 'history.phan_qua_id')
+                ->where('history.loai', 'redeem')
                 ->select([
                     'history.*',
                     'accounts.ho_ten as customer_name',

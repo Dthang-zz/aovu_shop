@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Order;
 use App\Models\WalletTransaction;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -76,7 +77,7 @@ class SePayService
             }
 
             $intent = DB::table('sepay_payment_intents')
-                ->where('status', 'pending')
+                ->whereIn('status', ['pending', 'expired'])
                 ->whereRaw("? LIKE CONCAT('%', UPPER(reference_code), '%')", [$content])
                 ->lockForUpdate()->first();
             if (! $intent || (int) $intent->amount !== (int) $amount) {
@@ -88,6 +89,50 @@ class SePayService
             $order = null;
             if ($intent->purpose === 'order' && $intent->order_code) {
                 $order = DB::table('don_hangs')->where('ma_don_hang', $intent->order_code)->lockForUpdate()->first();
+                if ($order && (int) $order->trang_thai === Order::STATUS_CANCELLED) {
+                    $warningNote = '[CẢNH BÁO TIỀN ĐẾN MUỘN] Nhận '.$amount.'đ qua SePay (Mã GD: '.$transactionId.') sau khi đơn đã hủy — cần Admin đối soát hoàn tiền thủ công.';
+
+                    DB::table('sepay_payment_intents')->where('id', $intent->id)->update([
+                        'status' => 'late_payment',
+                        'sepay_transaction_id' => $transactionId,
+                        'bank_reference' => (string) ($payload['referenceCode'] ?? ''),
+                        'webhook_payload' => json_encode($payload, JSON_UNESCAPED_UNICODE),
+                        'paid_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+
+                    if (Schema::hasColumn('don_hangs', 'ghi_chu')) {
+                        $existingNote = trim((string) ($order->ghi_chu ?? ''));
+                        $mergedNote = $existingNote !== '' ? $existingNote."\n".$warningNote : $warningNote;
+                        DB::table('don_hangs')->where('id', $order->id)->update([
+                            'ghi_chu' => mb_substr($mergedNote, 0, 1000),
+                        ]);
+                    }
+
+                    if (Schema::hasTable('lich_su_trang_thai_don_hangs')) {
+                        DB::table('lich_su_trang_thai_don_hangs')->insert([
+                            'don_hang_id' => $order->id,
+                            'trang_thai' => Order::STATUS_CANCELLED,
+                            'ghi_chu' => mb_substr($warningNote, 0, 255),
+                            'nguoi_cap_nhat_id' => null,
+                            'ngay_cap_nhat' => now(),
+                        ]);
+                    }
+
+                    Log::warning('SePay late payment received for cancelled order; manual refund reconciliation required.', [
+                        'order_code' => $order->ma_don_hang,
+                        'transaction_id' => $transactionId,
+                        'amount' => $amount,
+                    ]);
+
+                    return [
+                        'success' => true,
+                        'late_payment' => true,
+                        'cancelled_order' => true,
+                        'manual_reconciliation_required' => true,
+                    ];
+                }
+
                 if (! $order || (int) round((float) $order->tong_tien) !== (int) $intent->amount || (int) $order->trang_thai_thanh_toan !== 0) {
                     Log::warning('SePay order payment no longer matches its pending order.', ['order_code' => $intent->order_code]);
 

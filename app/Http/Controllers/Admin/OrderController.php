@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Mail\OrderStatusUpdatedMail;
 use App\Models\Order;
 use App\Models\UserNotification;
 use App\Services\CustomerOrderService;
@@ -13,35 +14,18 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class OrderController extends Controller
 {
     public function index(Request $request): View
     {
-        $query = $this->orderQuery();
-
-        if ($request->filled('q')) {
-            $term = trim((string) $request->query('q'));
-            $query->where(function ($query) use ($term) {
-                $query->where('orders.ma_don_hang', 'like', "%{$term}%")
-                    ->orWhere('orders.ten_nguoi_nhan', 'like', "%{$term}%")
-                    ->orWhere('orders.email_nguoi_nhan', 'like', "%{$term}%")
-                    ->orWhere('orders.sdt_nguoi_nhan', 'like', "%{$term}%")
-                    ->orWhere('accounts.ho_ten', 'like', "%{$term}%")
-                    ->orWhere('accounts.email', 'like', "%{$term}%");
-            });
-        }
-
-        if ($request->filled('status') && is_numeric($request->query('status'))) {
-            $query->where('orders.trang_thai', (int) $request->query('status'));
-        }
-
-        if ($request->filled('payment_status') && is_numeric($request->query('payment_status'))) {
-            $query->where('orders.trang_thai_thanh_toan', (int) $request->query('payment_status'));
-        }
+        $query = $this->filteredOrderQuery($request);
 
         $counts = Order::query()
             ->selectRaw('COUNT(*) as total')
@@ -59,6 +43,62 @@ class OrderController extends Controller
             'statusBadges' => Order::statusBadges(),
             'counts' => $counts,
         ]);
+    }
+
+    public function export(Request $request): StreamedResponse
+    {
+        $orders = $this->filteredOrderQuery($request)
+            ->orderByDesc('orders.ngay_dat')
+            ->orderByDesc('orders.id')
+            ->get();
+
+        $statuses = Order::statuses();
+        $fileName = 'Danh_sach_don_hang_'.date('Ymd_His').'.csv';
+
+        $headers = [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => "attachment; filename=\"{$fileName}\"",
+            'Pragma' => 'no-cache',
+            'Cache-Control' => 'must-revalidate, post-check=0, pre-check=0',
+            'Expires' => '0',
+        ];
+
+        return response()->stream(function () use ($orders, $statuses): void {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF).chr(0xBB).chr(0xBF));
+
+            fputcsv($handle, [
+                'ID',
+                'Mã đơn hàng',
+                'Khách hàng',
+                'Email',
+                'Số điện thoại',
+                'Địa chỉ',
+                'Ngày đặt',
+                'Tổng tiền',
+                'Phương thức thanh toán',
+                'Trạng thái thanh toán',
+                'Trạng thái đơn hàng',
+            ]);
+
+            foreach ($orders as $order) {
+                fputcsv($handle, [
+                    $order->id,
+                    $order->ma_don_hang,
+                    $order->ten_nguoi_nhan ?: ($order->account_name ?: ''),
+                    $order->email_nguoi_nhan ?: '',
+                    $order->sdt_nguoi_nhan ?: '',
+                    $order->dia_chi_nguoi_nhan ?: '',
+                    $order->ngay_dat ? \Illuminate\Support\Carbon::parse($order->ngay_dat)->format('d/m/Y H:i') : '',
+                    (int) round((float) ($order->tong_tien ?? 0)),
+                    $order->payment_method_name ?: '',
+                    Order::paymentStatusLabel($order->trang_thai_thanh_toan === null ? null : (int) $order->trang_thai_thanh_toan),
+                    $statuses[$order->trang_thai] ?? 'Không xác định',
+                ]);
+            }
+
+            fclose($handle);
+        }, 200, $headers);
     }
 
     public function show(int $order): View
@@ -123,8 +163,11 @@ class OrderController extends Controller
             'ghi_chu.max' => 'Ghi chú không được vượt quá 255 ký tự.',
         ]);
 
-        DB::transaction(function () use ($order, $data) {
+        $mailContext = null;
+
+        DB::transaction(function () use ($order, $data, &$mailContext) {
             $record = Order::query()->whereKey($order)->lockForUpdate()->firstOrFail();
+            $previousStatus = (int) $record->trang_thai;
             $targetStatus = (int) $data['trang_thai'];
 
             if (! in_array($targetStatus, Order::allowedNextStatuses((int) $record->trang_thai), true)) {
@@ -133,31 +176,53 @@ class OrderController extends Controller
                 ]);
             }
 
+            $isOnlinePrepaid = Order::isOnlinePrepaidMethod(
+                $record->phuong_thuc_thanh_toan_id ? (int) $record->phuong_thuc_thanh_toan_id : null
+            );
+
+            if ($isOnlinePrepaid
+                && (int) $record->trang_thai_thanh_toan !== Order::PAYMENT_PAID
+                && in_array($targetStatus, [Order::STATUS_PROCESSING, Order::STATUS_SHIPPING, Order::STATUS_COMPLETED], true)) {
+                throw ValidationException::withMessages([
+                    'trang_thai' => 'Đơn hàng thanh toán online chưa được thanh toán, không thể chuyển sang trạng thái xử lý, giao hàng hoặc hoàn thành.',
+                ]);
+            }
+
             $changes = ['trang_thai' => $targetStatus];
 
             if ($targetStatus === Order::STATUS_COMPLETED) {
+                $now = now();
                 if (Schema::hasColumn('don_hangs', 'ngay_hoan_thanh')) {
-                    $changes['ngay_hoan_thanh'] = now();
+                    $changes['ngay_hoan_thanh'] = $now;
                 }
 
-                if ((int) $record->trang_thai_thanh_toan !== Order::PAYMENT_PAID) {
-                    $changes['trang_thai_thanh_toan'] = Order::PAYMENT_PAID;
+                if (! $isOnlinePrepaid) {
+                    if ((int) $record->trang_thai_thanh_toan !== Order::PAYMENT_PAID) {
+                        $changes['trang_thai_thanh_toan'] = Order::PAYMENT_PAID;
+                    }
+                    if (Schema::hasColumn('don_hangs', 'ngay_thanh_toan')) {
+                        $changes['ngay_thanh_toan'] = $record->ngay_thanh_toan ?? $now;
+                    }
                 }
             }
 
             if ($targetStatus === Order::STATUS_CANCELLED) {
-                $this->restockCancelledOrder($record->getKey());
+                app(CustomerOrderService::class)->restoreResourcesForCancelledOrder($record);
 
                 if ((int) $record->trang_thai_thanh_toan === Order::PAYMENT_PAID
                     && ! empty($record->tai_khoan_id)
                     && (int) $record->tong_tien > 0) {
-                    app(WalletService::class)->refundOrderIfEligible(
+                    $refundTx = app(WalletService::class)->refundOrderIfEligible(
                         accountId: (int) $record->tai_khoan_id,
                         orderId: (int) $record->getKey(),
                         amount: (int) $record->tong_tien,
                         orderCode: (string) ($record->ma_don_hang ?? '#'.$record->getKey()),
                         reason: 'Quản trị viên hủy đơn'
                     );
+
+                    if ($refundTx !== null) {
+                        $changes['trang_thai_thanh_toan'] = Order::PAYMENT_REFUNDED;
+                    }
                 }
             }
 
@@ -168,6 +233,10 @@ class OrderController extends Controller
                     $record,
                     (int) $record->tai_khoan_id
                 );
+            }
+
+            if (in_array($targetStatus, [Order::STATUS_COMPLETED, Order::STATUS_CANCELLED], true)) {
+                \App\Models\Product::syncSoldCountsForOrder((int) $record->getKey());
             }
 
             if (! empty($record->tai_khoan_id)) {
@@ -190,7 +259,34 @@ class OrderController extends Controller
                     'ngay_cap_nhat' => now(),
                 ]);
             }
+
+            if ($previousStatus !== $targetStatus) {
+                $mailContext = [
+                    'order' => $record->fresh(),
+                    'previous' => $previousStatus,
+                    'target' => $targetStatus,
+                    'note' => trim((string) ($data['ghi_chu'] ?? '')) ?: null,
+                ];
+            }
         });
+
+        if ($mailContext !== null && ! empty($mailContext['order']?->email_nguoi_nhan)) {
+            try {
+                Mail::to((string) $mailContext['order']->email_nguoi_nhan)->send(
+                    new OrderStatusUpdatedMail(
+                        $mailContext['order'],
+                        $mailContext['previous'],
+                        $mailContext['target'],
+                        $mailContext['note']
+                    )
+                );
+            } catch (\Throwable $e) {
+                Log::warning('Không thể gửi email cập nhật trạng thái đơn hàng.', [
+                    'order_id' => $order,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
 
         return redirect()
             ->route('admin.orders.show', $order)
@@ -245,6 +341,41 @@ class OrderController extends Controller
                 ->where('id', $item->san_pham_id)
                 ->increment('so_luong_ton', (int) $item->so_luong);
         }
+    }
+
+    private function filteredOrderQuery(Request $request)
+    {
+        $query = $this->orderQuery();
+
+        if ($request->filled('q')) {
+            $term = trim((string) $request->query('q'));
+            $query->where(function ($query) use ($term): void {
+                $query->where('orders.ma_don_hang', 'like', "%{$term}%")
+                    ->orWhere('orders.ten_nguoi_nhan', 'like', "%{$term}%")
+                    ->orWhere('orders.email_nguoi_nhan', 'like', "%{$term}%")
+                    ->orWhere('orders.sdt_nguoi_nhan', 'like', "%{$term}%")
+                    ->orWhere('accounts.ho_ten', 'like', "%{$term}%")
+                    ->orWhere('accounts.email', 'like', "%{$term}%");
+            });
+        }
+
+        if ($request->filled('status') && is_numeric($request->query('status'))) {
+            $query->where('orders.trang_thai', (int) $request->query('status'));
+        }
+
+        if ($request->filled('payment_status') && is_numeric($request->query('payment_status'))) {
+            $query->where('orders.trang_thai_thanh_toan', (int) $request->query('payment_status'));
+        }
+
+        if ($request->filled('from')) {
+            $query->whereDate('orders.ngay_dat', '>=', (string) $request->query('from'));
+        }
+
+        if ($request->filled('to')) {
+            $query->whereDate('orders.ngay_dat', '<=', (string) $request->query('to'));
+        }
+
+        return $query;
     }
 
     private function orderQuery()

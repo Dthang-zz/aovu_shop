@@ -15,10 +15,25 @@ class ContactMessage extends Model
         'subject',
         'message',
         'status',
+        'reply_message',
+        'replied_at',
+        'replied_by',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'replied_at' => 'datetime',
+        ];
+    }
 
     public function taiKhoan(): BelongsTo
     {
         return $this->belongsTo(TaiKhoan::class, 'tai_khoan_id');
+    }
+
+    public function repliedBy(): BelongsTo
+    {
+        return $this->belongsTo(TaiKhoan::class, 'replied_by');
     }
 }

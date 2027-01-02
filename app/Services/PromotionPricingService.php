@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\Promotion;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -21,17 +22,66 @@ class PromotionPricingService
             return [];
         }
 
-        $promotions = $this->promotionsFor($products, $basePrices);
+        $resolvedBasePrices = [];
+        foreach ($products as $product) {
+            $productId = (int) $product->getKey();
+            $resolvedBasePrices[$productId] = max(
+                0,
+                (int) ($basePrices[$productId] ?? $product->defaultBasePrice())
+            );
+        }
+
+        $promotions = $this->promotionsFor($products, $resolvedBasePrices);
         $quotes = [];
         foreach ($products as $product) {
             $productId = (int) $product->getKey();
-            $quotes[$productId] = $this->price(
-                max(0, (int) ($basePrices[$productId] ?? $product->gia_san_pham ?? 0)),
+            $quotes[$productId] = $this->effectiveQuote(
+                $product,
                 $promotions[$productId] ?? null,
+                null,
+                $resolvedBasePrices[$productId]
             );
         }
 
         return $quotes;
+    }
+
+    /**
+     * Tính giá thống nhất cho sản phẩm/biến thể: kết hợp giá gốc (hoặc giá biến thể), khuyến mãi chiến dịch và giá khuyến mãi trực tiếp.
+     *
+     * @return array{original_price: int, discount_amount: int, sale_price: int, discount_percent: float, promotion: object|null}
+     */
+    public function effectiveQuote(
+        Product $product,
+        ?object $promotion = null,
+        ?ProductVariant $variant = null,
+        ?int $overrideBasePrice = null
+    ): array {
+        if ($overrideBasePrice !== null) {
+            $originalPrice = max(0, $overrideBasePrice);
+        } elseif ($variant !== null && $variant->price !== null) {
+            $originalPrice = max(0, (int) $variant->price);
+        } else {
+            $originalPrice = $product->defaultBasePrice();
+        }
+
+        $quote = $this->price($originalPrice, $promotion);
+
+        $directSale = (int) ($product->gia_khuyen_mai ?? 0);
+        $matchesProductBase = $variant === null
+            || $variant->price === null
+            || (int) $variant->price === (int) ($product->gia_san_pham ?? 0);
+
+        if ($matchesProductBase && $directSale > 0 && $directSale < $quote['sale_price'] && $directSale < $originalPrice) {
+            $discountAmount = $originalPrice - $directSale;
+            $quote['sale_price'] = $directSale;
+            $quote['discount_amount'] = $discountAmount;
+            $quote['discount_percent'] = $originalPrice > 0
+                ? round(($discountAmount / $originalPrice) * 100, 1)
+                : 0.0;
+        }
+
+        return $quote;
     }
 
     /**

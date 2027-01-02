@@ -10,6 +10,13 @@ class SupportChatControllerTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->actingAsAdmin('admin-support@example.test');
+    }
+
     public function test_staff_can_view_reply_to_and_close_a_conversation(): void
     {
         $conversation = SupportConversation::factory()->create([

@@ -15,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class RefundWalletController extends Controller
@@ -90,24 +91,32 @@ class RefundWalletController extends Controller
     {
         $data = $request->validate([
             'refund_amount' => ['required', 'integer', 'min:1', 'max:999999999999'],
+            'refund_method' => ['nullable', 'string', Rule::in(['wallet', 'bank_transfer', 'manual_bank_transfer'])],
             'refund_reference' => ['nullable', 'string', 'max:100'],
             'confirmed' => ['accepted'],
         ], [
             'refund_amount.required' => 'Vui lòng nhập số tiền đã chuyển.',
             'refund_amount.integer' => 'Số tiền hoàn phải là số nguyên dương.',
             'refund_amount.min' => 'Số tiền hoàn phải lớn hơn 0.',
+            'refund_method.in' => 'Phương thức hoàn tiền không hợp lệ.',
             'refund_reference.max' => 'Mã giao dịch không được vượt quá 100 ký tự.',
-            'confirmed.accepted' => 'Vui lòng xác nhận bạn đã chuyển khoản cho khách hàng.',
+            'confirmed.accepted' => 'Vui lòng xác nhận hoàn tiền cho khách hàng.',
         ]);
 
-        DB::transaction(function () use ($data, $returnRequest): void {
+        $requestedMethod = (string) ($data['refund_method'] ?? 'manual_bank_transfer');
+        $isWalletRefund = $requestedMethod === 'wallet';
+        $storedMethod = $isWalletRefund
+            ? 'wallet'
+            : ($requestedMethod === 'bank_transfer' ? 'bank_transfer' : 'manual_bank_transfer');
+
+        DB::transaction(function () use ($data, $returnRequest, $isWalletRefund, $storedMethod): void {
             $refund = ReturnRequest::query()->lockForUpdate()->findOrFail($returnRequest);
 
             abort_unless($refund->loai_yeu_cau === ReturnRequest::TYPE_RETURN, 404);
 
             if ($refund->trang_thai !== ReturnRequest::STATUS_INSPECTED) {
                 throw ValidationException::withMessages([
-                    'refund' => 'Chỉ có thể xác nhận chuyển khoản cho phiếu trả hàng đã kiểm tra.',
+                    'refund' => 'Chỉ có thể xác nhận hoàn tiền cho phiếu trả hàng đã kiểm tra.',
                 ]);
             }
 
@@ -142,14 +151,14 @@ class RefundWalletController extends Controller
             $reference = trim((string) ($data['refund_reference'] ?? ''));
             $workflow->update([
                 'refund_amount' => $data['refund_amount'],
-                'refund_method' => 'manual_bank_transfer',
+                'refund_method' => $storedMethod,
                 'refund_reference' => $reference !== '' ? $reference : null,
                 'refunded_at' => $paidAt,
             ]);
             $refund->update(['trang_thai' => ReturnRequest::STATUS_REFUNDED]);
             ReturnRequest::syncOrderReturnStatus((int) $refund->don_hang_id, Auth::id());
 
-            if (! empty($refund->tai_khoan_id) && Schema::hasTable('wallets')) {
+            if ($isWalletRefund && ! empty($refund->tai_khoan_id) && Schema::hasTable('wallets')) {
                 app(WalletService::class)->credit(
                     accountId: (int) $refund->tai_khoan_id,
                     amount: (int) $data['refund_amount'],
@@ -165,14 +174,20 @@ class RefundWalletController extends Controller
                 'from_status' => ReturnRequest::STATUS_INSPECTED,
                 'to_status' => ReturnRequest::STATUS_REFUNDED,
                 'actor_name' => 'Tài chính',
-                'note' => 'Đã xác nhận chuyển khoản thủ công'.($reference !== '' ? ': '.$reference : '.'),
+                'note' => ($isWalletRefund ? 'Đã hoàn tiền vào Ví AOVU' : 'Đã xác nhận chuyển khoản thủ công')
+                    .($reference !== '' ? ': '.$reference : '.'),
                 'created_at' => $paidAt,
             ]);
         });
 
         return redirect()
             ->route('admin.finance.refunds.index')
-            ->with('success', 'Đã xác nhận khách hàng được hoàn tiền bằng chuyển khoản thủ công.');
+            ->with(
+                'success',
+                $isWalletRefund
+                    ? 'Đã hoàn tiền vào Ví AOVU cho khách hàng.'
+                    : 'Đã xác nhận khách hàng được hoàn tiền bằng chuyển khoản thủ công.'
+            );
     }
 
     private function returnDetailsQuery(): Builder

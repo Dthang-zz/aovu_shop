@@ -92,7 +92,7 @@ class StorefrontHomeTest extends TestCase
             ->assertSee('Áo Linen Trắng')
             ->assertDontSee('Sản phẩm đang ẩn')
             ->assertSee('Gợi ý phối đồ tối giản')
-            ->assertSee('support@aovu.vn')
+            ->assertSee('support@aovushop.vn')
             ->assertSee('>2<', false);
     }
 

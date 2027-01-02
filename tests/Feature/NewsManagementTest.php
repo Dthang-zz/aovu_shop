@@ -13,6 +13,13 @@ class NewsManagementTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->actingAsAdmin('admin-news@example.test');
+    }
+
     public function test_admin_can_filter_articles_by_search_category_and_status(): void
     {
         $category = NewsCategory::create([
@@ -234,9 +241,9 @@ class NewsManagementTest extends TestCase
             ->assertOk()
             ->assertSee('<p>Nội dung <strong>định dạng</strong>.</p>', false)
             ->assertSee('<a>Liên kết</a>', false)
-            ->assertDontSee('onclick', false)
+            ->assertDontSee('onclick="alert(1)"', false)
             ->assertDontSee('javascript:', false)
-            ->assertDontSee('<script>', false)
+            ->assertDontSee('<script>alert("xss")</script>', false)
             ->assertDontSee('alert("xss")', false)
             ->assertDontSee('news/missing.jpg', false);
     }

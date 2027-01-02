@@ -333,96 +333,31 @@ class CustomerOrderService
                 ]);
             }
 
-            if (Schema::hasTable('chi_tiet_don_hangs')) {
-                $items = DB::table('chi_tiet_don_hangs')
-                    ->where('don_hang_id', $lockedOrder->id)
-                    ->orderBy('id')
-                    ->get();
+            $this->restoreResourcesForCancelledOrder($lockedOrder);
 
-                $hasProductCol = Schema::hasColumn('chi_tiet_don_hangs', 'san_pham_id');
-                $hasVariantCol = Schema::hasColumn('chi_tiet_don_hangs', 'product_variant_id');
-
-                $productIds = $hasProductCol
-                    ? $items->pluck('san_pham_id')->filter()->map(fn ($id): int => (int) $id)->unique()->sort()->values()->all()
-                    : [];
-                $variantIds = $hasVariantCol
-                    ? $items->pluck('product_variant_id')->filter()->map(fn ($id): int => (int) $id)->unique()->sort()->values()->all()
-                    : [];
-
-                if ($productIds !== [] && Schema::hasTable('san_phams')) {
-                    DB::table('san_phams')
-                        ->whereIn('id', $productIds)
-                        ->orderBy('id')
-                        ->lockForUpdate()
-                        ->get(['id']);
-                }
-
-                if ($variantIds !== [] && Schema::hasTable('product_variants')) {
-                    DB::table('product_variants')
-                        ->whereIn('id', $variantIds)
-                        ->orderBy('id')
-                        ->lockForUpdate()
-                        ->get(['id']);
-                }
-
-                foreach ($items as $item) {
-                    $qty = max(0, (int) ($item->so_luong ?? 0));
-                    if ($qty === 0) {
-                        continue;
-                    }
-
-                    $variantId = $hasVariantCol && ! empty($item->product_variant_id)
-                        ? (int) $item->product_variant_id
-                        : null;
-                    $productId = $hasProductCol && ! empty($item->san_pham_id)
-                        ? (int) $item->san_pham_id
-                        : null;
-
-                    if ($variantId !== null && Schema::hasTable('product_variants')) {
-                        DB::table('product_variants')
-                            ->where('id', $variantId)
-                            ->increment('stock', $qty);
-                    }
-
-                    if ($productId !== null && Schema::hasTable('san_phams')) {
-                        DB::table('san_phams')
-                            ->where('id', $productId)
-                            ->increment('so_luong_ton', $qty);
-                    }
-                }
-            }
-
-            if (! empty($lockedOrder->voucher_id) && Schema::hasTable('vouchers')) {
-                $lockedVoucher = DB::table('vouchers')
-                    ->where('id', $lockedOrder->voucher_id)
-                    ->lockForUpdate()
-                    ->first();
-
-                if ($lockedVoucher !== null && (int) ($lockedVoucher->da_su_dung ?? 0) > 0) {
-                    DB::table('vouchers')
-                        ->where('id', $lockedVoucher->id)
-                        ->where('da_su_dung', '>', 0)
-                        ->decrement('da_su_dung', 1);
-                }
-            }
-
-            DB::table('don_hangs')
-                ->where('id', $lockedOrder->id)
-                ->update([
-                    'trang_thai' => Order::STATUS_CANCELLED,
-                ]);
+            $orderUpdates = [
+                'trang_thai' => Order::STATUS_CANCELLED,
+            ];
 
             if ((int) ($lockedOrder->trang_thai_thanh_toan ?? Order::PAYMENT_UNPAID) === Order::PAYMENT_PAID
                 && ! empty($lockedOrder->tai_khoan_id)
                 && (int) ($lockedOrder->tong_tien ?? 0) > 0) {
-                app(WalletService::class)->refundOrderIfEligible(
+                $refundTx = app(WalletService::class)->refundOrderIfEligible(
                     accountId: (int) $lockedOrder->tai_khoan_id,
                     orderId: (int) $lockedOrder->id,
                     amount: (int) $lockedOrder->tong_tien,
                     orderCode: (string) ($lockedOrder->ma_don_hang ?? '#'.$lockedOrder->id),
                     reason: 'Khách hàng hủy đơn'
                 );
+
+                if ($refundTx !== null) {
+                    $orderUpdates['trang_thai_thanh_toan'] = Order::PAYMENT_REFUNDED;
+                }
             }
+
+            DB::table('don_hangs')
+                ->where('id', $lockedOrder->id)
+                ->update($orderUpdates);
 
             $cleanReason = trim((string) $reason);
             $historyNote = $cleanReason !== ''
@@ -444,6 +379,96 @@ class CustomerOrderService
     }
 
     /**
+     * Hoàn tồn kho biến thể/sản phẩm, lượt sử dụng voucher và đóng intent thanh toán khi hủy đơn (chống hoàn trùng).
+     */
+    public function restoreResourcesForCancelledOrder(object $lockedOrder): void
+    {
+        if ((int) ($lockedOrder->trang_thai ?? -1) === Order::STATUS_CANCELLED) {
+            return;
+        }
+
+        if (Schema::hasTable('chi_tiet_don_hangs')) {
+            $items = DB::table('chi_tiet_don_hangs')
+                ->where('don_hang_id', $lockedOrder->id)
+                ->orderBy('id')
+                ->get();
+
+            $hasProductCol = Schema::hasColumn('chi_tiet_don_hangs', 'san_pham_id');
+            $hasVariantCol = Schema::hasColumn('chi_tiet_don_hangs', 'product_variant_id');
+
+            $productIds = $hasProductCol
+                ? $items->pluck('san_pham_id')->filter()->map(fn ($id): int => (int) $id)->unique()->sort()->values()->all()
+                : [];
+            $variantIds = $hasVariantCol
+                ? $items->pluck('product_variant_id')->filter()->map(fn ($id): int => (int) $id)->unique()->sort()->values()->all()
+                : [];
+
+            if ($productIds !== [] && Schema::hasTable('san_phams')) {
+                DB::table('san_phams')
+                    ->whereIn('id', $productIds)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get(['id']);
+            }
+
+            if ($variantIds !== [] && Schema::hasTable('product_variants')) {
+                DB::table('product_variants')
+                    ->whereIn('id', $variantIds)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get(['id']);
+            }
+
+            foreach ($items as $item) {
+                $qty = max(0, (int) ($item->so_luong ?? 0));
+                if ($qty === 0) {
+                    continue;
+                }
+
+                $variantId = $hasVariantCol && ! empty($item->product_variant_id)
+                    ? (int) $item->product_variant_id
+                    : null;
+                $productId = $hasProductCol && ! empty($item->san_pham_id)
+                    ? (int) $item->san_pham_id
+                    : null;
+
+                if ($variantId !== null && Schema::hasTable('product_variants')) {
+                    DB::table('product_variants')
+                        ->where('id', $variantId)
+                        ->increment('stock', $qty);
+                }
+
+                if ($productId !== null && Schema::hasTable('san_phams')) {
+                    DB::table('san_phams')
+                        ->where('id', $productId)
+                        ->increment('so_luong_ton', $qty);
+                }
+            }
+        }
+
+        if (! empty($lockedOrder->voucher_id) && Schema::hasTable('vouchers')) {
+            $lockedVoucher = DB::table('vouchers')
+                ->where('id', $lockedOrder->voucher_id)
+                ->lockForUpdate()
+                ->first();
+
+            if ($lockedVoucher !== null && (int) ($lockedVoucher->da_su_dung ?? 0) > 0) {
+                DB::table('vouchers')
+                    ->where('id', $lockedVoucher->id)
+                    ->where('da_su_dung', '>', 0)
+                    ->decrement('da_su_dung', 1);
+            }
+        }
+
+        if (Schema::hasTable('sepay_payment_intents') && ! empty($lockedOrder->ma_don_hang)) {
+            DB::table('sepay_payment_intents')
+                ->where('order_code', $lockedOrder->ma_don_hang)
+                ->where('status', 'pending')
+                ->update(['status' => 'expired', 'updated_at' => now()]);
+        }
+    }
+
+    /**
      * Chủ đơn xác nhận đã nhận hàng khi đơn đang giao (STATUS_SHIPPING -> STATUS_COMPLETED).
      */
     public function confirmReceived(int $orderId, int $accountId): object
@@ -460,6 +485,13 @@ class CustomerOrderService
             if ((int) $lockedOrder->trang_thai !== Order::STATUS_SHIPPING) {
                 throw ValidationException::withMessages([
                     'order' => 'Chỉ có thể xác nhận đã nhận hàng khi đơn hàng đang được giao.',
+                ]);
+            }
+
+            if (! $this->shouldMarkPaidOnCompletion($lockedOrder)
+                && (int) ($lockedOrder->trang_thai_thanh_toan ?? Order::PAYMENT_UNPAID) !== Order::PAYMENT_PAID) {
+                throw ValidationException::withMessages([
+                    'order' => 'Đơn hàng thanh toán online chưa được thanh toán, không thể xác nhận hoàn thành.',
                 ]);
             }
 
@@ -495,6 +527,7 @@ class CustomerOrderService
             }
 
             $this->awardLoyaltyPoints($lockedOrder, $accountId);
+            \App\Models\Product::syncSoldCountsForOrder((int) $lockedOrder->id);
 
             return DB::table('don_hangs')->where('id', $lockedOrder->id)->first();
         });
@@ -705,14 +738,8 @@ class CustomerOrderService
 
         $order->status_label = Order::statuses()[$status] ?? 'Không xác định';
         $order->status_badge = Order::statusBadges()[$status] ?? 'secondary';
-        $order->payment_status_label = $paymentStatus === 2
-            ? 'Đã hoàn tiền'
-            : Order::paymentStatusLabel($paymentStatus);
-        $order->payment_status_badge = match ($paymentStatus) {
-            Order::PAYMENT_PAID => 'success',
-            2 => 'secondary',
-            default => 'warning',
-        };
+        $order->payment_status_label = Order::paymentStatusLabel($paymentStatus);
+        $order->payment_status_badge = Order::paymentStatusBadge($paymentStatus);
 
         return $order;
     }
@@ -1037,7 +1064,8 @@ class CustomerOrderService
             return;
         }
 
-        $points = (int) floor(((float) ($order->tong_tien ?? 0)) / 10000);
+        $vndPerPoint = max(1, SettingService::int('loyalty_vnd_per_point', 10000, 1));
+        $points = (int) floor(((float) ($order->tong_tien ?? 0)) / $vndPerPoint);
         if ($points <= 0) {
             return;
         }

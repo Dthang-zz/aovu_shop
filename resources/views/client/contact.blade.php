@@ -60,26 +60,26 @@
     <section class="contact-info-grid" aria-label="Thông tin liên hệ nhanh">
         <div class="contact-info-card">
             <div class="contact-info-icon">📍</div>
-            <h3>Showroom AOVU</h3>
-            <p>Số 68 Phố Chùa Bộc, Quận Đống Đa, Hà Nội</p>
+            <h3>Showroom {{ $storeSettings['store_name'] ?? 'AOVU' }}</h3>
+            <p>{{ $storeSettings['store_address'] ?? 'Số 68 Phố Chùa Bộc, Quận Đống Đa, Hà Nội' }}</p>
             <p style="font-size:12px;color:#164de0;font-weight:600;margin-top:auto">Đón khách trực tiếp mỗi ngày</p>
         </div>
         <div class="contact-info-card">
             <div class="contact-info-icon">📞</div>
             <h3>Hotline tư vấn &amp; CSKH</h3>
-            <p><strong>1900 6868</strong> · <strong>0988 123 456</strong></p>
+            <p><strong>{{ $storeSettings['store_hotline'] ?? '1900 6868' }}</strong></p>
             <p style="font-size:12px;color:#7a8599;margin-top:auto">Hỗ trợ chọn size &amp; tra cứu đơn hàng</p>
         </div>
         <div class="contact-info-card">
             <div class="contact-info-icon">✉️</div>
             <h3>Email hỗ trợ</h3>
-            <p><strong>cskh@aovu.vn</strong></p>
+            <p><strong>{{ $storeSettings['store_email'] ?? 'support@aovu.vn' }}</strong></p>
             <p style="font-size:12px;color:#7a8599;margin-top:auto">Phản hồi trong vòng 2 giờ làm việc</p>
         </div>
         <div class="contact-info-card">
             <div class="contact-info-icon">🕒</div>
             <h3>Giờ mở cửa</h3>
-            <p><strong>08:30 – 22:00</strong> (Thứ 2 – Chủ nhật)</p>
+            <p><strong>{{ $storeSettings['store_hours'] ?? '08:30 – 22:00 (Thứ 2 – Chủ nhật)' }}</strong></p>
             <p style="font-size:12px;color:#16a34a;font-weight:600;margin-top:auto">Hoạt động cả ngày lễ &amp; cuối tuần</p>
         </div>
     </section>
@@ -174,7 +174,7 @@
                 </div>
                 <div class="contact-faq-item">
                     <strong>3. Điểm thưởng tích lũy dùng như thế nào?</strong>
-                    <p>Mỗi 10.000₫ thanh toán đơn hoàn thành tích được 1 điểm để đổi voucher hoặc quà tặng hiện vật tại trang Tích điểm.</p>
+                    <p>Mỗi {{ number_format(\App\Services\SettingService::int('loyalty_vnd_per_point', 10000, 1), 0, ',', '.') }}₫ thanh toán đơn hoàn thành tích được 1 điểm để đổi voucher hoặc quà tặng hiện vật tại trang Tích điểm.</p>
                 </div>
             </div>
         </aside>

@@ -535,9 +535,7 @@
             <section class="aovu-banner-carousel" id="aovuBannerCarousel" aria-label="Banner trang chủ">
                 @foreach($banners as $banner)
                     @php
-                        $bannerUrl = \Illuminate\Support\Str::startsWith($banner->image_path, ['http://', 'https://'])
-                            ? $banner->image_path
-                            : \Illuminate\Support\Facades\Storage::disk('public')->url($banner->image_path);
+                        $bannerUrl = \App\Models\Product::resolveMediaUrl($banner->image_path, 'images/placeholder-banner.svg');
                     @endphp
                     <div class="aovu-banner-slide {{ $loop->first ? 'is-active' : '' }}" data-banner-slide="{{ $loop->index }}">
                         <img src="{{ $bannerUrl }}" alt="{{ $banner->title }}">
@@ -604,9 +602,7 @@
                     @foreach($homeCategories as $cat)
                         @php
                             $catImg = !empty($cat->cover_image)
-                                ? (\Illuminate\Support\Str::startsWith($cat->cover_image, ['http://', 'https://'])
-                                    ? $cat->cover_image
-                                    : \Illuminate\Support\Facades\Storage::disk('public')->url($cat->cover_image))
+                                ? \App\Models\Product::resolveMediaUrl($cat->cover_image)
                                 : null;
                         @endphp
                         <a class="aovu-cat-card" href="{{ route('shop.products.index', ['category' => $cat->id]) }}">

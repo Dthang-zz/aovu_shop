@@ -7,10 +7,14 @@ use App\Models\ChucVu;
 use App\Models\DonHang;
 use App\Models\TaiKhoan;
 use App\Services\CartService;
+use Illuminate\Auth\Events\PasswordReset;
+use Illuminate\Auth\Events\Verified;
+use Illuminate\Foundation\Auth\EmailVerificationRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -121,7 +125,7 @@ class AuthController extends Controller
 
         if (
             ! $account || ! $account->trang_thai
-            || ! Auth::attempt(['email' => $account->email, 'password' => $credentials['password']])
+            || ! Auth::attempt(['email' => $account->email, 'password' => $credentials['password']], $request->boolean('remember'))
         ) {
             throw ValidationException::withMessages([
                 'email' => 'Email hoặc mật khẩu không chính xác, hoặc tài khoản đã bị khóa.',
@@ -168,8 +172,94 @@ class AuthController extends Controller
         $cartService->mergeSessionToAccount((int) $account->getKey());
         $this->syncGuestWishlistAndVouchers($request, (int) $account->id);
 
+        try {
+            $account->sendEmailVerificationNotification();
+        } catch (\Throwable) {
+            // Không làm gián đoạn đăng ký nếu SMTP chưa cấu hình.
+        }
+
         return redirect()->route('shop.products.index')
-            ->with('success', 'Đăng ký thành công. Chào mừng bạn đến AOVU Shop!');
+            ->with('success', 'Đăng ký thành công. Vui lòng kiểm tra email để xác thực tài khoản!');
+    }
+
+    public function forgotPasswordForm()
+    {
+        return view('auth.forgot-password');
+    }
+
+    public function sendResetLink(Request $request)
+    {
+        $request->validate(['email' => ['required', 'email']]);
+
+        $status = Password::sendResetLink($request->only('email'));
+
+        return $status === Password::RESET_LINK_SENT
+            ? back()->with('status', 'Đã gửi liên kết đặt lại mật khẩu tới email của bạn.')
+            : back()->withErrors(['email' => 'Không tìm thấy tài khoản với địa chỉ email này hoặc không thể gửi email.']);
+    }
+
+    public function resetPasswordForm(Request $request, string $token)
+    {
+        return view('auth.reset-password', [
+            'token' => $token,
+            'email' => $request->query('email', ''),
+        ]);
+    }
+
+    public function resetPassword(Request $request)
+    {
+        $request->validate([
+            'token' => ['required'],
+            'email' => ['required', 'email'],
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
+        ], [
+            'password.confirmed' => 'Mật khẩu xác nhận không khớp.',
+        ]);
+
+        $status = Password::reset(
+            $request->only('email', 'password', 'password_confirmation', 'token'),
+            function (TaiKhoan $user, string $password): void {
+                $user->forceFill([
+                    'mat_khau' => $password,
+                    'remember_token' => Str::random(60),
+                ])->save();
+
+                event(new PasswordReset($user));
+            }
+        );
+
+        return $status === Password::PASSWORD_RESET
+            ? redirect()->route('login')->with('status', 'Đặt lại mật khẩu thành công. Bạn có thể đăng nhập ngay.')
+            : back()->withInput($request->only('email'))->withErrors(['email' => 'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.']);
+    }
+
+    public function verificationNotice(Request $request)
+    {
+        return $request->user()->hasVerifiedEmail()
+            ? $this->redirectByRole($request->user())
+            : view('auth.verify-email');
+    }
+
+    public function verifyEmail(EmailVerificationRequest $request)
+    {
+        if (! $request->user()->hasVerifiedEmail()) {
+            $request->user()->markEmailAsVerified();
+            event(new Verified($request->user()));
+        }
+
+        return $this->redirectByRole($request->user())
+            ->with('success', 'Xác thực địa chỉ email thành công!');
+    }
+
+    public function resendVerification(Request $request)
+    {
+        if ($request->user()->hasVerifiedEmail()) {
+            return $this->redirectByRole($request->user());
+        }
+
+        $request->user()->sendEmailVerificationNotification();
+
+        return back()->with('status', 'Đã gửi lại liên kết xác thực email.');
     }
 
     /**

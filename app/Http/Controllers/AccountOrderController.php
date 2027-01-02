@@ -55,7 +55,9 @@ class AccountOrderController extends Controller
             ->map(fn ($rows): int => (int) $rows->sum('so_luong'))
             ->all();
 
+        $isWithinReturnWindow = ReturnRequest::isWithinReturnWindow($detail['order']);
         $canRequestReturn = in_array((int) $detail['order']->trang_thai, [Order::STATUS_COMPLETED, Order::STATUS_PARTIAL_RETURN], true)
+            && $isWithinReturnWindow
             && Schema::hasTable('yeu_cau_doi_tras');
 
         $returnableItems = $canRequestReturn
@@ -75,6 +77,7 @@ class AccountOrderController extends Controller
         return view('storefront.orders.show', array_merge($detail, [
             'returnRequests' => $returnRequests,
             'canRequestReturn' => $canRequestReturn,
+            'isWithinReturnWindow' => $isWithinReturnWindow,
             'returnableItems' => $returnableItems,
         ]));
     }
@@ -89,9 +92,25 @@ class AccountOrderController extends Controller
         $orderRecord = $detail['order'];
 
         if (! in_array((int) $orderRecord->trang_thai, [Order::STATUS_COMPLETED, Order::STATUS_PARTIAL_RETURN], true)) {
+            $message = 'Chỉ có thể gửi yêu cầu đổi/trả cho đơn hàng đã hoàn thành.';
+            if ($request->expectsJson()) {
+                throw ValidationException::withMessages(['order' => $message]);
+            }
+
             return redirect()
                 ->route('account.orders.show', $order)
-                ->with('error', 'Chỉ có thể gửi yêu cầu đổi/trả cho đơn hàng đã hoàn thành.');
+                ->with('error', $message);
+        }
+
+        if (! ReturnRequest::isWithinReturnWindow($orderRecord)) {
+            $message = 'Đã quá thời hạn 7 ngày kể từ khi nhận/hoàn thành đơn hàng nên không thể gửi yêu cầu đổi/trả.';
+            if ($request->expectsJson()) {
+                throw ValidationException::withMessages(['order' => $message]);
+            }
+
+            return redirect()
+                ->route('account.orders.show', $order)
+                ->with('error', $message);
         }
 
         $validated = $request->validate([

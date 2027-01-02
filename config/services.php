@@ -79,4 +79,25 @@ return [
         'expire_minutes' => (int) env('VNPAY_EXPIRE_MINUTES', 15),
     ],
 
+    'momo' => [
+        'partner_code' => env('MOMO_PARTNER_CODE'),
+        'access_key' => env('MOMO_ACCESS_KEY'),
+        'secret_key' => env('MOMO_SECRET_KEY'),
+        'endpoint' => env('MOMO_ENDPOINT', 'https://test-payment.momo.vn/v2/gateway/api/create'),
+        'redirect_url' => env('MOMO_REDIRECT_URL', rtrim((string) env('APP_URL', 'http://localhost:8000'), '/').'/checkout/momo/return'),
+        'ipn_url' => env('MOMO_IPN_URL', rtrim((string) env('APP_URL', 'http://localhost:8000'), '/').'/checkout/momo/ipn'),
+        'request_type' => env('MOMO_REQUEST_TYPE', 'captureWallet'),
+        'timeout' => (int) env('MOMO_TIMEOUT', 15),
+    ],
+
+    'zalopay' => [
+        'app_id' => env('ZALOPAY_APP_ID'),
+        'key1' => env('ZALOPAY_KEY1'),
+        'key2' => env('ZALOPAY_KEY2'),
+        'endpoint' => env('ZALOPAY_ENDPOINT', 'https://sb-openapi.zalopay.vn/v2/create'),
+        'callback_url' => env('ZALOPAY_CALLBACK_URL', rtrim((string) env('APP_URL', 'http://localhost:8000'), '/').'/checkout/zalopay/callback'),
+        'redirect_url' => env('ZALOPAY_REDIRECT_URL', rtrim((string) env('APP_URL', 'http://localhost:8000'), '/').'/checkout/zalopay/return'),
+        'timeout' => (int) env('ZALOPAY_TIMEOUT', 15),
+    ],
+
 ];

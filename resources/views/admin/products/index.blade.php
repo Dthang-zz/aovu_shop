@@ -112,7 +112,7 @@
                         <td class="pl-3">
                             <div class="d-flex align-items-center">
                                 @if ($product->hinh_anh)
-                                <img src="{{ Storage::disk('public')->url($product->hinh_anh) }}" alt="{{ $product->ten_san_pham }}" class="product-thumb mr-2">
+                                <img src="{{ \App\Models\Product::resolveMediaUrl($product->hinh_anh) }}" alt="{{ $product->ten_san_pham }}" class="product-thumb mr-2">
                                 @else
                                 <span class="product-thumb mr-2 d-inline-flex align-items-center justify-content-center bg-light text-muted"><i class="fas fa-image"></i></span>
                                 @endif

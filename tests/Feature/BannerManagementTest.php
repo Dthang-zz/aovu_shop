@@ -12,6 +12,13 @@ class BannerManagementTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->actingAsAdmin('admin-banner@example.test');
+    }
+
     public function test_admin_can_create_a_banner_with_an_image_and_optional_link(): void
     {
         Storage::fake('public');
@@ -86,7 +93,7 @@ class BannerManagementTest extends TestCase
             'is_active' => true,
         ]);
 
-        $this->get(route('shop.products.index'))
+        $this->get(route('home'))
             ->assertOk()
             ->assertSeeInOrder([$first->title, $second->title])
             ->assertDontSee($hidden->title);

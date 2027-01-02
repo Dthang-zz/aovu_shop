@@ -58,25 +58,83 @@ class DashboardController extends Controller
         $orderItemsAvailable = Schema::hasTable('chi_tiet_don_hangs');
         $productsAvailable = Schema::hasTable('san_phams');
         $periodOrders = fn (): Builder => DB::table('don_hangs')->whereBetween('ngay_dat', [$start, $periodEnd]);
-        $todayRevenue = $ordersAvailable
-            ? (float) DB::table('don_hangs')
-                ->where('trang_thai_thanh_toan', Order::PAYMENT_PAID)
+        $eligibleRevenueFilter = function (Builder $query): void {
+            $query->whereIn('trang_thai_thanh_toan', [
+                Order::PAYMENT_PAID,
+                Order::PAYMENT_PARTIALLY_REFUNDED,
+            ])->where(function (Builder $statusQuery): void {
+                $statusQuery->whereNull('trang_thai')
+                    ->orWhereNotIn('trang_thai', [
+                        Order::STATUS_CANCELLED,
+                        Order::STATUS_RETURNED,
+                    ]);
+            });
+        };
+
+        $computeRefundsByOrder = function (array $orderIds): array {
+            if (
+                $orderIds === []
+                || ! Schema::hasTable('support_return_workflows')
+                || ! Schema::hasTable('yeu_cau_doi_tras')
+            ) {
+                return [];
+            }
+
+            return DB::table('support_return_workflows as workflow')
+                ->join('yeu_cau_doi_tras as returns', 'returns.id', '=', 'workflow.return_request_id')
+                ->whereIn('returns.don_hang_id', $orderIds)
+                ->where('returns.loai_yeu_cau', ReturnRequest::TYPE_RETURN)
+                ->whereNotNull('workflow.refunded_at')
+                ->groupBy('returns.don_hang_id')
+                ->selectRaw('returns.don_hang_id, SUM(COALESCE(workflow.refund_amount, 0)) as refunded_sum')
+                ->pluck('refunded_sum', 'returns.don_hang_id')
+                ->map(fn ($amount): float => max(0.0, (float) $amount))
+                ->all();
+        };
+
+        $todayRevenue = 0.0;
+        if ($ordersAvailable) {
+            $todayOrders = DB::table('don_hangs')
                 ->whereDate('ngay_dat', $today)
-                ->sum('tong_tien')
-            : 0.0;
+                ->tap($eligibleRevenueFilter)
+                ->get(['id', 'tong_tien']);
+            $todayRefunds = $computeRefundsByOrder($todayOrders->pluck('id')->map(fn ($id): int => (int) $id)->all());
+            foreach ($todayOrders as $order) {
+                $gross = max(0.0, (float) ($order->tong_tien ?? 0));
+                $refund = min($gross, (float) ($todayRefunds[(int) $order->id] ?? 0));
+                $todayRevenue += max(0.0, $gross - $refund);
+            }
+        }
         $ordersToday = $ordersAvailable
             ? DB::table('don_hangs')->whereDate('ngay_dat', $today)->count()
             : 0;
 
-        $revenueTotal = $ordersAvailable
-            ? (float) $periodOrders()
-                ->where('trang_thai_thanh_toan', Order::PAYMENT_PAID)
-                ->sum('tong_tien')
-            : 0.0;
-        $refundedTotal = (float) DB::table('support_return_workflows')
-            ->whereBetween('refunded_at', [$start, $periodEnd])
-            ->sum('refund_amount');
-        $netRevenue = $revenueTotal - $refundedTotal;
+        $revenueTotal = 0.0;
+        $refundedTotal = 0.0;
+        $revenueByBucket = [];
+        if ($ordersAvailable) {
+            $eligibleOrders = $periodOrders()
+                ->tap($eligibleRevenueFilter)
+                ->get(['id', 'ngay_dat', 'tong_tien']);
+            $periodRefunds = $computeRefundsByOrder(
+                $eligibleOrders->pluck('id')->map(fn ($id): int => (int) $id)->all()
+            );
+
+            foreach ($eligibleOrders as $order) {
+                $gross = max(0.0, (float) ($order->tong_tien ?? 0));
+                $refund = min($gross, (float) ($periodRefunds[(int) $order->id] ?? 0));
+                $net = max(0.0, $gross - $refund);
+
+                $revenueTotal += $gross;
+                $refundedTotal += $refund;
+
+                $bucket = $period === '12m'
+                    ? Carbon::parse($order->ngay_dat)->format('Y-m')
+                    : Carbon::parse($order->ngay_dat)->toDateString();
+                $revenueByBucket[$bucket] = ($revenueByBucket[$bucket] ?? 0.0) + $net;
+            }
+        }
+        $netRevenue = max(0.0, $revenueTotal - $refundedTotal);
         $ordersInPeriod = $ordersAvailable ? $periodOrders()->count() : 0;
         $pendingOrders = $ordersAvailable
             ? DB::table('don_hangs')->where('trang_thai', Order::STATUS_PENDING)->count()
@@ -96,22 +154,6 @@ class DashboardController extends Controller
         $newCustomerList = $newCustomersQuery
             ? (clone $newCustomersQuery)->select(['id', 'ho_ten', 'email', 'ngay_tao'])->orderByDesc('ngay_tao')->limit(5)->get()
             : collect();
-
-        $chartRows = $ordersAvailable
-            ? DB::table('don_hangs')
-                ->selectRaw('DATE(ngay_dat) as revenue_date, SUM(COALESCE(tong_tien, 0)) as revenue')
-                ->where('trang_thai_thanh_toan', Order::PAYMENT_PAID)
-                ->whereBetween('ngay_dat', [$start, $periodEnd])
-                ->groupBy('revenue_date')
-                ->get()
-            : collect();
-        $revenueByBucket = [];
-        foreach ($chartRows as $row) {
-            $bucket = $period === '12m'
-                ? Carbon::parse($row->revenue_date)->format('Y-m')
-                : $row->revenue_date;
-            $revenueByBucket[$bucket] = ($revenueByBucket[$bucket] ?? 0) + (float) $row->revenue;
-        }
 
         $chartLabels = [];
         $chartValues = [];
@@ -160,63 +202,137 @@ class DashboardController extends Controller
                 ->get()
             : collect();
 
-        $productsSold = $orderItemsAvailable && $ordersAvailable
+        $soldOrderFilter = function (Builder $query): void {
+            $query->where(function (Builder $paidOrDone): void {
+                $paidOrDone->whereIn('orders.trang_thai_thanh_toan', [
+                    Order::PAYMENT_PAID,
+                    Order::PAYMENT_PARTIALLY_REFUNDED,
+                ])->orWhereIn('orders.trang_thai', [
+                    Order::STATUS_COMPLETED,
+                    Order::STATUS_PARTIAL_RETURN,
+                ]);
+            })->where(function (Builder $notCancelledOrReturned): void {
+                $notCancelledOrReturned->whereNull('orders.trang_thai')
+                    ->orWhereNotIn('orders.trang_thai', [
+                        Order::STATUS_CANCELLED,
+                        Order::STATUS_RETURNED,
+                    ]);
+            });
+        };
+
+        $approvedReturnStatuses = [
+            ReturnRequest::STATUS_APPROVED,
+            ReturnRequest::STATUS_AWAITING_RETURN,
+            ReturnRequest::STATUS_RETURN_RECEIVED,
+            ReturnRequest::STATUS_INSPECTED,
+            ReturnRequest::STATUS_REFUNDED,
+            ReturnRequest::STATUS_COMPLETED,
+        ];
+
+        $grossProductsSold = $orderItemsAvailable && $ordersAvailable
             ? (int) DB::table('chi_tiet_don_hangs as items')
                 ->join('don_hangs as orders', 'orders.id', '=', 'items.don_hang_id')
                 ->whereBetween('orders.ngay_dat', [$start, $periodEnd])
-                ->where(function (Builder $query): void {
-                    $query->whereNull('orders.trang_thai')
-                        ->orWhere('orders.trang_thai', '!=', Order::STATUS_CANCELLED);
-                })
+                ->tap($soldOrderFilter)
                 ->sum('items.so_luong')
             : 0;
+
+        $returnedProductsInPeriod = ($orderItemsAvailable && $ordersAvailable && Schema::hasTable('yeu_cau_doi_tras'))
+            ? (int) DB::table('yeu_cau_doi_tras as returns')
+                ->join('don_hangs as orders', 'orders.id', '=', 'returns.don_hang_id')
+                ->whereBetween('orders.ngay_dat', [$start, $periodEnd])
+                ->where('returns.loai_yeu_cau', ReturnRequest::TYPE_RETURN)
+                ->whereIn('returns.trang_thai', $approvedReturnStatuses)
+                ->tap($soldOrderFilter)
+                ->sum('returns.so_luong')
+            : 0;
+
+        $productsSold = max(0, $grossProductsSold - $returnedProductsInPeriod);
 
         $topSellers = collect();
         $slowProducts = collect();
         $orderLinesHaveProduct = $orderItemsAvailable && Schema::hasColumn('chi_tiet_don_hangs', 'san_pham_id');
         if ($orderLinesHaveProduct && $ordersAvailable && $productsAvailable) {
-            $sales = DB::table('chi_tiet_don_hangs as items')
+            $grossSalesByProduct = DB::table('chi_tiet_don_hangs as items')
                 ->join('don_hangs as orders', 'orders.id', '=', 'items.don_hang_id')
                 ->whereNotNull('items.san_pham_id')
-                ->select('items.san_pham_id')
-                ->selectRaw('SUM(COALESCE(items.so_luong, 0)) as quantity_sold')
                 ->whereBetween('orders.ngay_dat', [$start, $periodEnd])
-                ->where(function (Builder $query): void {
-                    $query->whereNull('orders.trang_thai')
-                        ->orWhere('orders.trang_thai', '!=', Order::STATUS_CANCELLED);
-                })
-                ->groupBy('items.san_pham_id');
+                ->tap($soldOrderFilter)
+                ->groupBy('items.san_pham_id')
+                ->selectRaw('items.san_pham_id, SUM(COALESCE(items.so_luong, 0)) as gross_sold')
+                ->pluck('gross_sold', 'items.san_pham_id')
+                ->map(fn ($qty): int => max(0, (int) $qty))
+                ->all();
 
-            $topSellers = DB::table('chi_tiet_don_hangs as items')
-                ->join('don_hangs as orders', 'orders.id', '=', 'items.don_hang_id')
-                ->join('san_phams as products', 'products.id', '=', 'items.san_pham_id')
-                ->select([
-                    'products.id',
-                    'products.ten_san_pham',
-                    'products.hinh_anh',
-                    'products.gia_san_pham',
-                    'products.gia_khuyen_mai',
-                    'products.so_luong_ton as stock',
-                ])
-                ->selectRaw('SUM(COALESCE(items.so_luong, 0)) as quantity_sold')
-                ->whereBetween('orders.ngay_dat', [$start, $periodEnd])
-                ->where(function (Builder $query): void {
-                    $query->whereNull('orders.trang_thai')
-                        ->orWhere('orders.trang_thai', '!=', Order::STATUS_CANCELLED);
-                })
-                ->groupBy('products.id', 'products.ten_san_pham', 'products.hinh_anh', 'products.gia_san_pham', 'products.gia_khuyen_mai', 'products.so_luong_ton')
-                ->orderByDesc('quantity_sold')
-                ->limit(5)
-                ->get();
+            $returnedByProduct = Schema::hasTable('yeu_cau_doi_tras')
+                ? DB::table('yeu_cau_doi_tras as returns')
+                    ->join('chi_tiet_don_hangs as items', 'items.id', '=', 'returns.chi_tiet_don_hang_id')
+                    ->join('don_hangs as orders', 'orders.id', '=', 'returns.don_hang_id')
+                    ->whereNotNull('items.san_pham_id')
+                    ->whereBetween('orders.ngay_dat', [$start, $periodEnd])
+                    ->where('returns.loai_yeu_cau', ReturnRequest::TYPE_RETURN)
+                    ->whereIn('returns.trang_thai', $approvedReturnStatuses)
+                    ->tap($soldOrderFilter)
+                    ->groupBy('items.san_pham_id')
+                    ->selectRaw('items.san_pham_id, SUM(COALESCE(returns.so_luong, 0)) as returned_qty')
+                    ->pluck('returned_qty', 'items.san_pham_id')
+                    ->map(fn ($qty): int => max(0, (int) $qty))
+                    ->all()
+                : [];
 
-            $slowProducts = DB::table('san_phams as products')
-                ->leftJoinSub($sales, 'sales', 'sales.san_pham_id', '=', 'products.id')
-                ->select('products.id', 'products.ten_san_pham')
-                ->selectRaw('COALESCE(sales.quantity_sold, 0) as quantity_sold')
-                ->orderBy('quantity_sold')
-                ->orderBy('products.ten_san_pham')
-                ->limit(5)
-                ->get();
+            $netSoldByProduct = [];
+            foreach ($grossSalesByProduct as $productId => $grossQty) {
+                $netSold = max(0, $grossQty - ($returnedByProduct[$productId] ?? 0));
+                if ($netSold > 0) {
+                    $netSoldByProduct[$productId] = $netSold;
+                }
+            }
+
+            if ($netSoldByProduct !== []) {
+                arsort($netSoldByProduct);
+                $topIds = array_slice(array_keys($netSoldByProduct), 0, 5);
+                $topProducts = DB::table('san_phams')
+                    ->whereIn('id', $topIds)
+                    ->get([
+                        'id',
+                        'ten_san_pham',
+                        'hinh_anh',
+                        'gia_san_pham',
+                        'gia_khuyen_mai',
+                        'so_luong_ton as stock',
+                    ])
+                    ->keyBy('id');
+
+                $topSellers = collect($topIds)
+                    ->map(function (int $productId) use ($topProducts, $netSoldByProduct): ?object {
+                        $product = $topProducts->get($productId);
+                        if ($product === null) {
+                            return null;
+                        }
+                        $product->quantity_sold = $netSoldByProduct[$productId];
+
+                        return $product;
+                    })
+                    ->filter()
+                    ->values();
+            }
+
+            $allProducts = DB::table('san_phams')
+                ->orderBy('ten_san_pham')
+                ->get(['id', 'ten_san_pham']);
+
+            $slowProducts = $allProducts
+                ->map(function (object $product) use ($netSoldByProduct): object {
+                    $product->quantity_sold = $netSoldByProduct[(int) $product->id] ?? 0;
+
+                    return $product;
+                })
+                ->sort(function (object $a, object $b): int {
+                    return ($a->quantity_sold <=> $b->quantity_sold)
+                        ?: strcmp((string) $a->ten_san_pham, (string) $b->ten_san_pham);
+                })
+                ->take(5)
+                ->values();
         }
 
         $productCount = $productsAvailable
@@ -240,11 +356,17 @@ class DashboardController extends Controller
                 ->leftJoin('danh_mucs as categories', 'categories.id', '=', 'products.danh_muc_id')
                 ->selectRaw("COALESCE(categories.ten_danh_muc, 'Chưa phân loại') as category_name")
                 ->selectRaw("SUM({$categoryRevenueExpression}) as revenue")
-                ->where('orders.trang_thai_thanh_toan', Order::PAYMENT_PAID)
+                ->whereIn('orders.trang_thai_thanh_toan', [
+                    Order::PAYMENT_PAID,
+                    Order::PAYMENT_PARTIALLY_REFUNDED,
+                ])
                 ->whereBetween('orders.ngay_dat', [$start, $periodEnd])
                 ->where(function (Builder $query): void {
                     $query->whereNull('orders.trang_thai')
-                        ->orWhere('orders.trang_thai', '!=', Order::STATUS_CANCELLED);
+                        ->orWhereNotIn('orders.trang_thai', [
+                            Order::STATUS_CANCELLED,
+                            Order::STATUS_RETURNED,
+                        ]);
                 })
                 ->groupBy('categories.ten_danh_muc')
                 ->orderByDesc('revenue')

@@ -39,6 +39,8 @@ class GhnShippingService
      */
     public function calculateShipping(int $subtotal, int $totalQuantity = 1, array $destination = []): array
     {
+        $freeThreshold = SettingService::int('free_shipping_threshold', self::FREE_SHIPPING_THRESHOLD, 0);
+
         if ($subtotal <= 0) {
             return [
                 'fee' => 0,
@@ -46,18 +48,18 @@ class GhnShippingService
                 'is_fallback' => false,
                 'provider' => 'AOVU Standard',
                 'note' => 'Chưa có sản phẩm tính phí vận chuyển.',
-                'free_shipping_threshold' => self::FREE_SHIPPING_THRESHOLD,
+                'free_shipping_threshold' => $freeThreshold,
             ];
         }
 
-        if ($subtotal >= self::FREE_SHIPPING_THRESHOLD) {
+        if ($subtotal >= $freeThreshold) {
             return [
                 'fee' => 0,
                 'source' => 'free_threshold',
                 'is_fallback' => false,
                 'provider' => 'AOVU Free Shipping',
-                'note' => 'Đơn hàng đủ điều kiện miễn phí vận chuyển (từ '.number_format(self::FREE_SHIPPING_THRESHOLD, 0, ',', '.').'₫).',
-                'free_shipping_threshold' => self::FREE_SHIPPING_THRESHOLD,
+                'note' => 'Đơn hàng đủ điều kiện miễn phí vận chuyển (từ '.number_format($freeThreshold, 0, ',', '.').'₫).',
+                'free_shipping_threshold' => $freeThreshold,
             ];
         }
 
@@ -168,7 +170,7 @@ class GhnShippingService
                 );
             }
 
-            $remaining = max(0, self::FREE_SHIPPING_THRESHOLD - $subtotal);
+            $remaining = max(0, $freeThreshold - $subtotal);
 
             return [
                 'fee' => (int) round((float) $fee),
@@ -176,9 +178,9 @@ class GhnShippingService
                 'is_fallback' => false,
                 'provider' => 'Giao Hàng Nhanh (GHN)',
                 'note' => 'Phí vận chuyển tính qua Giao Hàng Nhanh (GHN). Miễn phí vận chuyển cho đơn từ '
-                    .number_format(self::FREE_SHIPPING_THRESHOLD, 0, ',', '.')
+                    .number_format($freeThreshold, 0, ',', '.')
                     .'₫ (còn thiếu '.number_format($remaining, 0, ',', '.').'₫).',
-                'free_shipping_threshold' => self::FREE_SHIPPING_THRESHOLD,
+                'free_shipping_threshold' => $freeThreshold,
             ];
         } catch (Throwable $exception) {
             Log::warning('GHN shipping fee request threw exception.', [
@@ -592,17 +594,19 @@ class GhnShippingService
      */
     private function fallbackResult(string $source, int $subtotal, string $reason): array
     {
-        $remaining = max(0, self::FREE_SHIPPING_THRESHOLD - $subtotal);
+        $freeThreshold = SettingService::int('free_shipping_threshold', self::FREE_SHIPPING_THRESHOLD, 0);
+        $standardFee = SettingService::int('shipping_fee', self::STANDARD_SHIPPING_FEE, 0);
+        $remaining = max(0, $freeThreshold - $subtotal);
 
         return [
-            'fee' => self::STANDARD_SHIPPING_FEE,
+            'fee' => $standardFee,
             'source' => $source,
             'is_fallback' => true,
             'provider' => 'Biểu phí tiêu chuẩn',
             'note' => $reason.' Miễn phí vận chuyển cho đơn từ '
-                .number_format(self::FREE_SHIPPING_THRESHOLD, 0, ',', '.')
+                .number_format($freeThreshold, 0, ',', '.')
                 .'₫ (còn thiếu '.number_format($remaining, 0, ',', '.').'₫).',
-            'free_shipping_threshold' => self::FREE_SHIPPING_THRESHOLD,
+            'free_shipping_threshold' => $freeThreshold,
         ];
     }
 

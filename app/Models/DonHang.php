@@ -25,6 +25,7 @@ class DonHang extends Model
     public const PAYMENT_UNPAID = 0; // Chưa thanh toán
     public const PAYMENT_PAID = 1; // Đã thanh toán
     public const PAYMENT_REFUNDED = 2; // Đã hoàn tiền
+    public const PAYMENT_PARTIALLY_REFUNDED = 3; // Hoàn tiền một phần
 
     protected $fillable = [
         'ma_don_hang',
@@ -109,6 +110,7 @@ class DonHang extends Model
         return match ($this->trang_thai_thanh_toan) {
             self::PAYMENT_PAID => 'Đã thanh toán',
             self::PAYMENT_REFUNDED => 'Đã hoàn tiền',
+            self::PAYMENT_PARTIALLY_REFUNDED => 'Hoàn tiền một phần',
             default => 'Chưa thanh toán',
         };
     }
@@ -117,6 +119,7 @@ class DonHang extends Model
     {
         return match ($this->trang_thai_thanh_toan) {
             self::PAYMENT_PAID => 'success',
+            self::PAYMENT_PARTIALLY_REFUNDED => 'info',
             self::PAYMENT_REFUNDED => 'secondary',
             default => 'warning',
         };

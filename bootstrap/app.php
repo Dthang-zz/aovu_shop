@@ -13,9 +13,12 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->trustProxies(at: '*');
         $middleware->alias(['role' => RequireRole::class]);
         $middleware->validateCsrfTokens(except: [
             'webhooks/sepay',
+            'checkout/momo/ipn',
+            'checkout/zalopay/callback',
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

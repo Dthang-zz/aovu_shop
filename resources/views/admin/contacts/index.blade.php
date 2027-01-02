@@ -51,14 +51,20 @@
                                 </span>
                             </td>
                             <td class="text-right">
-                                <form method="POST" action="{{ route('admin.contacts.update', $msg) }}" class="form-inline justify-content-end" style="gap:4px;">
+                                <form method="POST" action="{{ route('admin.contacts.update', $msg) }}" class="d-flex flex-column align-items-end" style="gap:6px;">
                                     @csrf @method('PATCH')
-                                    <select name="status" class="form-control form-control-sm">
-                                        <option value="pending" {{ $msg->status === 'pending' ? 'selected' : '' }}>Chờ phản hồi</option>
-                                        <option value="replied" {{ $msg->status === 'replied' ? 'selected' : '' }}>Đã phản hồi</option>
-                                        <option value="resolved" {{ $msg->status === 'resolved' ? 'selected' : '' }}>Đã hoàn tất</option>
-                                    </select>
-                                    <button class="btn btn-sm btn-outline-primary">Lưu</button>
+                                    <div class="form-inline justify-content-end" style="gap:4px;">
+                                        <a href="{{ route('admin.contacts.show', $msg) }}" class="btn btn-sm btn-default text-primary" title="Xem chi tiết & trả lời">
+                                            <i class="far fa-eye"></i> Chi tiết
+                                        </a>
+                                        <select name="status" class="form-control form-control-sm">
+                                            <option value="pending" {{ $msg->status === 'pending' ? 'selected' : '' }}>Chờ phản hồi</option>
+                                            <option value="replied" {{ $msg->status === 'replied' ? 'selected' : '' }}>Đã phản hồi</option>
+                                            <option value="resolved" {{ $msg->status === 'resolved' ? 'selected' : '' }}>Đã hoàn tất</option>
+                                        </select>
+                                        <button class="btn btn-sm btn-outline-primary">Lưu</button>
+                                    </div>
+                                    <input type="text" name="reply_message" class="form-control form-control-sm" style="max-width:260px;" placeholder="Gửi email phản hồi (tuỳ chọn)...">
                                 </form>
                             </td>
                         </tr>

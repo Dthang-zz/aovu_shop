@@ -683,9 +683,7 @@
                             $isDiscounted = (int) $quote['sale_price'] < (int) $quote['original_price'];
                             $imagePath = $product->images->first()?->link_hinh_anh ?: $product->hinh_anh;
                             $imageUrl = $imagePath
-                                ? (\Illuminate\Support\Str::startsWith($imagePath, ['http://', 'https://'])
-                                    ? $imagePath
-                                    : \Illuminate\Support\Facades\Storage::url($imagePath))
+                                ? \App\Models\Product::resolveMediaUrl($imagePath)
                                 : null;
                             $isWishlisted = in_array((int) $product->id, $wishlistProductIds ?? [], true);
                         @endphp

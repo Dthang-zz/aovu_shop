@@ -6,11 +6,13 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\ReturnRequest;
 use App\Services\CartService;
+use App\Services\SettingService;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Session;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
@@ -29,6 +31,13 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        if (
+            request()->header('X-Forwarded-Proto') === 'https'
+            || str_contains((string) request()->getHost(), 'ngrok')
+        ) {
+            URL::forceScheme('https');
+        }
+
         Paginator::useBootstrapFour();
 
         View::composer('layouts.admin', function ($view): void {
@@ -47,7 +56,7 @@ class AppServiceProvider extends ServiceProvider
             ]);
         });
 
-        View::composer(['layouts.storefront', 'layouts.client'], function ($view): void {
+        View::composer('layouts.client', function ($view): void {
             $navCategories = collect();
 
             if (Schema::hasTable('danh_mucs')) {
@@ -107,7 +116,12 @@ class AppServiceProvider extends ServiceProvider
                 'cartCount' => $cartCount,
                 'wishlistProductIds' => $wishlistProductIds,
                 'wishlistCount' => count($wishlistProductIds),
+                'storeSettings' => SettingService::storeInfo(),
             ]);
+        });
+
+        View::composer('client.contact', function ($view): void {
+            $view->with('storeSettings', SettingService::storeInfo());
         });
     }
 }

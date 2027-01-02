@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Services\SettingService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -37,6 +38,10 @@ class SettingController extends Controller
             'store_hotline' => ['required', 'string', 'max:40'],
             'store_email' => ['required', 'email', 'max:120'],
             'store_address' => ['required', 'string', 'max:255'],
+            'store_hours' => ['nullable', 'string', 'max:120'],
+            'social_facebook' => ['nullable', 'string', 'max:255'],
+            'social_instagram' => ['nullable', 'string', 'max:255'],
+            'social_tiktok' => ['nullable', 'string', 'max:255'],
             'shipping_fee' => ['required', 'integer', 'min:0', 'max:1000000'],
             'free_shipping_threshold' => ['required', 'integer', 'min:0', 'max:100000000'],
             'loyalty_vnd_per_point' => ['required', 'integer', 'min:1000', 'max:1000000'],
@@ -50,6 +55,10 @@ class SettingController extends Controller
             'store_hotline' => 'general',
             'store_email' => 'general',
             'store_address' => 'general',
+            'store_hours' => 'general',
+            'social_facebook' => 'social',
+            'social_instagram' => 'social',
+            'social_tiktok' => 'social',
             'shipping_fee' => 'shipping',
             'free_shipping_threshold' => 'shipping',
             'loyalty_vnd_per_point' => 'loyalty',
@@ -69,6 +78,8 @@ class SettingController extends Controller
                 ]
             );
         }
+
+        SettingService::clearCache();
 
         return redirect()
             ->route('admin.settings.index')

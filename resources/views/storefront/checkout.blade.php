@@ -460,7 +460,7 @@
                         @auth
                             @if ($savedAddresses->isNotEmpty())
                                 <div class="checkout-field">
-                                    <label class="checkout-label" for="saved_address_selector">Địa chỉ giao hàng của bạn *</label>
+                                    <label class="checkout-label" for="saved_address_selector">Chọn nhanh từ sổ địa chỉ đã lưu *</label>
                                     <select class="checkout-input" id="saved_address_selector" name="saved_address_id" required>
                                         <option value="">-- Chọn địa chỉ nhận hàng --</option>
                                         @foreach ($savedAddresses as $savedAddr)
@@ -494,20 +494,59 @@
                                 <input type="hidden" name="quan_huyen" value="">
                                 <input type="hidden" name="to_province_id" id="to_province_id" value="{{ $selectedSavedAddress?->to_province_id ?? '' }}">
                                 <input type="hidden" name="to_ward_id_v2" id="to_ward_id_v2" value="{{ $selectedSavedAddress?->to_ward_id_v2 ?? '' }}">
+                                <label class="d-flex align-items-center mt-3" style="gap:8px;font-size:13px;color:#475569;">
+                                    <input type="checkbox" name="save_address" value="1" @checked(old('save_address'))>
+                                    <span>Lưu địa chỉ này vào sổ địa chỉ</span>
+                                </label>
                             @else
-                                <div style="padding:24px;text-align:center;border:1px dashed #cbd5e1;border-radius:12px;background:#f8fafc;">
-                                    <div style="font-size:28px;margin-bottom:8px;">📍</div>
-                                    <strong style="display:block;color:#172033;">Bạn chưa có địa chỉ giao hàng</strong>
-                                    <p style="font-size:13px;color:#64748b;margin:6px 0 14px;">Thêm địa chỉ đầu tiên để tiếp tục đặt hàng.</p>
-                                    <a href="{{ route('account.addresses.index') }}" class="checkout-address-cta" style="display:inline-flex;text-decoration:none;padding:12px 18px;border-radius:9px;background:#171717;color:#fff;font-weight:700;">+ Thêm địa chỉ nhận hàng</a>
+                                <div class="checkout-field">
+                                    <label class="checkout-label" for="ten_nguoi_nhan">Họ và tên người nhận *</label>
+                                    <input class="checkout-input" id="ten_nguoi_nhan" name="ten_nguoi_nhan" type="text" value="{{ old('ten_nguoi_nhan', $customer['ten_nguoi_nhan'] ?? '') }}" required>
+                                    @error('ten_nguoi_nhan')<div class="checkout-error">{{ $message }}</div>@enderror
+                                </div>
+                                <div class="checkout-field">
+                                    <label class="checkout-label" for="email_nguoi_nhan">Email nhận thông báo *</label>
+                                    <input class="checkout-input" id="email_nguoi_nhan" name="email_nguoi_nhan" type="email" value="{{ old('email_nguoi_nhan', $customer['email_nguoi_nhan'] ?? '') }}" required>
+                                    @error('email_nguoi_nhan')<div class="checkout-error">{{ $message }}</div>@enderror
+                                </div>
+                                <div class="checkout-field">
+                                    <label class="checkout-label" for="sdt_nguoi_nhan">Số điện thoại *</label>
+                                    <input class="checkout-input" id="sdt_nguoi_nhan" name="sdt_nguoi_nhan" type="text" value="{{ old('sdt_nguoi_nhan', $customer['sdt_nguoi_nhan'] ?? '') }}" required>
+                                    @error('sdt_nguoi_nhan')<div class="checkout-error">{{ $message }}</div>@enderror
+                                </div>
+                                <div class="checkout-field">
+                                    <label class="checkout-label" for="dia_chi_nguoi_nhan">Địa chỉ giao hàng *</label>
+                                    <input class="checkout-input" id="dia_chi_nguoi_nhan" name="dia_chi_nguoi_nhan" type="text" value="{{ old('dia_chi_nguoi_nhan', $customer['dia_chi_nguoi_nhan'] ?? '') }}" required>
+                                    @error('dia_chi_nguoi_nhan')<div class="checkout-error">{{ $message }}</div>@enderror
                                 </div>
                                 <input type="hidden" name="saved_address_id" value="">
+                                <label class="d-flex align-items-center mt-2" style="gap:8px;font-size:13px;color:#475569;">
+                                    <input type="checkbox" name="save_address" value="1" @checked(old('save_address'))>
+                                    <span>Lưu địa chỉ này vào sổ địa chỉ</span>
+                                </label>
                             @endif
                         @else
-                            <div style="padding:22px;border:1px solid #e5e7eb;border-radius:12px;background:#f8fafc;">
-                                <p style="margin:0 0 12px;color:#475569;">Bạn cần đăng nhập để sử dụng sổ địa chỉ và lưu địa chỉ nhận hàng.</p>
-                                <a href="{{ route('login') }}" class="checkout-address-cta" style="display:inline-flex;text-decoration:none;padding:12px 18px;border-radius:9px;background:#171717;color:#fff;font-weight:700;">Đăng nhập để chọn địa chỉ</a>
+                            <div class="checkout-field">
+                                <label class="checkout-label" for="ten_nguoi_nhan">Họ và tên người nhận *</label>
+                                <input class="checkout-input" id="ten_nguoi_nhan" name="ten_nguoi_nhan" type="text" value="{{ old('ten_nguoi_nhan') }}" required>
+                                @error('ten_nguoi_nhan')<div class="checkout-error">{{ $message }}</div>@enderror
                             </div>
+                            <div class="checkout-field">
+                                <label class="checkout-label" for="email_nguoi_nhan">Email nhận thông báo *</label>
+                                <input class="checkout-input" id="email_nguoi_nhan" name="email_nguoi_nhan" type="email" value="{{ old('email_nguoi_nhan') }}" required>
+                                @error('email_nguoi_nhan')<div class="checkout-error">{{ $message }}</div>@enderror
+                            </div>
+                            <div class="checkout-field">
+                                <label class="checkout-label" for="sdt_nguoi_nhan">Số điện thoại *</label>
+                                <input class="checkout-input" id="sdt_nguoi_nhan" name="sdt_nguoi_nhan" type="text" value="{{ old('sdt_nguoi_nhan') }}" required>
+                                @error('sdt_nguoi_nhan')<div class="checkout-error">{{ $message }}</div>@enderror
+                            </div>
+                            <div class="checkout-field">
+                                <label class="checkout-label" for="dia_chi_nguoi_nhan">Địa chỉ giao hàng *</label>
+                                <input class="checkout-input" id="dia_chi_nguoi_nhan" name="dia_chi_nguoi_nhan" type="text" value="{{ old('dia_chi_nguoi_nhan') }}" required>
+                                @error('dia_chi_nguoi_nhan')<div class="checkout-error">{{ $message }}</div>@enderror
+                            </div>
+                            <input type="hidden" name="saved_address_id" value="">
                         @endauth
 
                         <div class="checkout-field" style="margin-top:18px;margin-bottom:0;">
@@ -523,14 +562,17 @@
 
                         @forelse ($paymentMethods as $method)
                             @php
-                                $methodCode = \Illuminate\Support\Str::upper(trim((string) ($method->ma_phuong_thuc ?? '')));
-                                $methodNameLower = \Illuminate\Support\Str::lower((string) ($method->ten_phuong_thuc ?? ''));
-                                $isSePayMethod = $methodCode === 'SEPAY' || ($methodCode === '' && \Illuminate\Support\Str::contains($methodNameLower, 'sepay'));
-                                $isWalletMethod = $methodCode === 'WALLET' || ($methodCode === '' && \Illuminate\Support\Str::contains($methodNameLower, ['ví aovu', 'vi aovu', 'ví điện tử']));
-                                $isCODMethod = $methodCode === 'COD' || ($methodCode === '' && \Illuminate\Support\Str::contains($methodNameLower, ['cod', 'nhận hàng']));
-                                $methodDisabled = $isSePayMethod && (empty($sePayConfigured) || !auth()->check());
+                                $resolvedCode = \App\Models\Order::resolvePaymentMethodCode($method);
+                                $isSePayMethod = $resolvedCode === 'SEPAY';
+                                $isMoMoMethod = $resolvedCode === 'MOMO';
+                                $isZaloPayMethod = $resolvedCode === 'ZALOPAY';
+                                $isWalletMethod = $resolvedCode === 'WALLET';
+                                $isCODMethod = $resolvedCode === 'COD';
+                                $methodDisabled = ($isSePayMethod && (empty($sePayConfigured) || !auth()->check()))
+                                    || ($isMoMoMethod && empty($momoConfigured))
+                                    || ($isZaloPayMethod && empty($zaloPayConfigured));
                             @endphp
-                            @continue(! $isSePayMethod && ! $isWalletMethod && ! $isCODMethod)
+                            @continue(! $isSePayMethod && ! $isMoMoMethod && ! $isZaloPayMethod && ! $isWalletMethod && ! $isCODMethod)
                             <label class="checkout-payment-option" style="{{ $methodDisabled ? 'opacity:.55;cursor:not-allowed;' : '' }}">
                                 <input type="radio" class="checkout-payment-method" name="phuong_thuc_thanh_toan_id"
                                     value="{{ $method->id }}"
@@ -544,8 +586,14 @@
                                             Thanh toán khi nhận hàng (COD)
                                         @elseif ($isWalletMethod)
                                             Thanh toán bằng Ví AOVU
-                                        @else
+                                        @elseif ($isSePayMethod)
                                             Thanh toán online qua SePay
+                                        @elseif ($isMoMoMethod)
+                                            Thanh toán online qua ví MoMo
+                                        @elseif ($isZaloPayMethod)
+                                            Thanh toán online qua ZaloPay
+                                        @else
+                                            {{ $method->ten_phuong_thuc ?? 'Phương thức thanh toán' }}
                                         @endif
                                     </strong>
                                     <small>
@@ -557,10 +605,24 @@
                                             @else
                                                 Đăng nhập để thanh toán bằng số dư Ví AOVU.
                                             @endif
-                                        @elseif ($methodDisabled)
-                                            SePay chưa được cấu hình hoặc bạn chưa đăng nhập. Phương thức sẽ khả dụng sau khi hoàn tất cấu hình.
-                                        @else
-                                            Quét mã VietQR; SePay tự động xác nhận khi nhận được giao dịch hợp lệ.
+                                        @elseif ($isSePayMethod)
+                                            @if ($methodDisabled)
+                                                SePay chưa được cấu hình hoặc bạn chưa đăng nhập. Phương thức sẽ khả dụng sau khi hoàn tất cấu hình.
+                                            @else
+                                                Quét mã VietQR; SePay tự động xác nhận khi nhận được giao dịch hợp lệ.
+                                            @endif
+                                        @elseif ($isMoMoMethod)
+                                            @if ($methodDisabled)
+                                                MoMo Sandbox chưa được cấu hình (MOMO_PARTNER_CODE, MOMO_ACCESS_KEY, MOMO_SECRET_KEY trong .env).
+                                            @else
+                                                Thanh toán nhanh qua ví MoMo Sandbox (QR / Ví MoMo / ATM).
+                                            @endif
+                                        @elseif ($isZaloPayMethod)
+                                            @if ($methodDisabled)
+                                                ZaloPay Sandbox chưa được cấu hình (ZALOPAY_APP_ID, ZALOPAY_KEY1, ZALOPAY_KEY2 trong .env).
+                                            @else
+                                                Thanh toán nhanh qua cổng ZaloPay Sandbox (QR / Thẻ / Ví ZaloPay).
+                                            @endif
                                         @endif
                                     </small>
                                 </span>
@@ -790,7 +852,10 @@
 
                             <div style="margin-top:10px;padding:10px 12px;border-radius:9px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:12px;">
                                 ★ Hoàn tất đơn hàng này bạn sẽ tích lũy thêm
-                                <strong id="checkout-estimated-points">+{{ (int) ($estimatedPoints ?? floor($total / 10000)) }}</strong> điểm thưởng (1 điểm / 10.000₫).
+                                @php
+                                    $vndPerPoint = \App\Services\SettingService::int('loyalty_vnd_per_point', 10000, 1);
+                                @endphp
+                                <strong id="checkout-estimated-points">+{{ (int) ($estimatedPoints ?? floor($total / $vndPerPoint)) }}</strong> điểm thưởng (1 điểm / {{ number_format($vndPerPoint, 0, ',', '.') }}₫).
                             </div>
 
                             <p style="font-size:12px;color:#888;margin-top:12px;line-height:1.6;">
@@ -799,7 +864,7 @@
                             </p>
 
                             <button type="submit" class="checkout-submit"
-                                {{ count($lines) === 0 || $paymentMethods->isEmpty() || $savedAddresses->isEmpty() ? 'disabled' : '' }}>
+                                {{ count($lines) === 0 || $paymentMethods->isEmpty() ? 'disabled' : '' }}>
                                 XÁC NHẬN ĐẶT HÀNG
                             </button>
 

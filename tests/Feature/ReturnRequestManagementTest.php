@@ -21,34 +21,8 @@ class ReturnRequestManagementTest extends TestCase
     {
         parent::setUp();
 
-        Schema::create('don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ma_don_hang')->nullable();
-            $table->string('ten_nguoi_nhan')->nullable();
-            $table->decimal('tong_tien', 12, 0)->nullable();
-            $table->unsignedInteger('tai_khoan_id')->nullable();
-            $table->dateTime('ngay_dat')->nullable();
-            $table->unsignedTinyInteger('trang_thai')->nullable();
-            $table->dateTime('ngay_hoan_thanh')->nullable();
-            $table->decimal('tien_giam_voucher', 12, 0)->default(0);
-        });
-        Schema::create('chi_tiet_don_hangs', function (Blueprint $table) {
-            $table->increments('id');
-            $table->unsignedInteger('don_hang_id')->nullable();
-            $table->unsignedInteger('san_pham_id')->nullable();
-            $table->unsignedInteger('bien_the_id')->nullable();
-            $table->unsignedBigInteger('product_variant_id')->nullable();
-            $table->string('ten_san_pham')->nullable();
-            $table->decimal('don_gia', 12, 0)->nullable();
-            $table->decimal('thanh_tien', 12, 0)->nullable();
-            $table->unsignedInteger('so_luong')->nullable();
-        });
-        Schema::create('tai_khoans', function (Blueprint $table) {
-            $table->increments('id');
-            $table->string('ho_ten')->nullable();
-            $table->string('email')->nullable();
-            $table->string('so_dien_thoai')->nullable();
-        });
+        $this->actingAsAdmin('admin-returns@example.test');
+
         if (! Schema::hasTable('mau_sacs')) {
             Schema::create('mau_sacs', function (Blueprint $table) {
                 $table->increments('id');
